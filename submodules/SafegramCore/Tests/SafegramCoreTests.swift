@@ -10,7 +10,7 @@ final class SafegramCoreTests: XCTestCase {
 
     func testUzcardAndHumoValidationAndBinLookup() {
         // Valid Luhn Humo card (Xalq Banki 986019)
-        let validHumo = "9860 1901 1066 7696"
+        let validHumo = "9860 1901 1066 7697"
         XCTAssertTrue(SafegramBankManager.isValidBankCard(validHumo))
         let matches = SafegramBankManager.findCardMatches(in: "Menga shu kartaga tashlab bering: \(validHumo) rahmat")
         XCTAssertEqual(matches.count, 1)
@@ -20,7 +20,7 @@ final class SafegramCoreTests: XCTestCase {
         // Reject zero-tail placeholder even if Luhn matches
         XCTAssertFalse(SafegramBankManager.isValidBankCard("8600 0000 0000 0006"))
         // Reject invalid Luhn typo
-        XCTAssertFalse(SafegramBankManager.isValidBankCard("9860 1901 1066 7697"))
+        XCTAssertFalse(SafegramBankManager.isValidBankCard("9860 1901 1066 7696"))
     }
 
     func testTelegram777000OtpProtectionBlocksLeakage() {
