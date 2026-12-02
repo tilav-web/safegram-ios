@@ -27,8 +27,65 @@ import StoryContainerScreen
 import WallpaperGalleryScreen
 import BrowserUI
 import PeerMessagesMediaPlaylist
+import SafegramCore
 
 func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
+    let presentationData = params.context.sharedContext.currentPresentationData.with { $0 }
+    let lang = presentationData.strings.baseLanguageCode
+
+    // Safegram File Shield (.mobileconfig, .cer, .ipa, and .apk/.exe family guard) & Vision Photo Scam Shield
+    for media in params.message.media {
+        if let file = media as? TelegramMediaFile, !file.isSticker && !file.isAnimatedSticker && !file.isVideoSticker && !file.isVoice && !file.isInstantVideo {
+            var prefixData: Data?
+            var shaHex: String?
+            if let path = params.context.account.postbox.mediaBox.completedResourcePath(file.resource),
+               let mapped = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+                prefixData = mapped.prefix(4096)
+                if mapped.count <= 25 * 1024 * 1024 {
+                    shaHex = SafegramFileShield.sha256Hex(of: mapped)
+                }
+            }
+            let verdict = SafegramFileShield.shared.inspectFile(
+                fileName: file.fileName,
+                mimeType: file.mimeType,
+                fileDataPrefix: prefixData,
+                fullFileHashHex: shaHex,
+                lang: lang
+            )
+            if verdict.isHazardous && verdict.blockOpenOnIos {
+                let alert = textAlertController(
+                    context: params.context,
+                    title: SafegramConfig.tr(uz: "🛡️ Safegram Fayl Qalqoni", ru: "🛡️ Защита файлов Safegram", en: "🛡️ Safegram File Shield", lang: lang),
+                    text: verdict.localizedWarning,
+                    actions: [
+                        TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                    ]
+                )
+                params.present(alert, nil, .window(.root))
+                return true
+            }
+        } else if let image = media as? TelegramMediaImage, SafegramConfig.shared.isPhotoScamScanEnabled {
+            if let rep = image.representations.last,
+               let path = params.context.account.postbox.mediaBox.completedResourcePath(rep.resource),
+               let imgData = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+                SafegramPhotoShield.shared.analyzeImageData(imgData) { scamResult, _, _ in
+                    guard scamResult.isScam else { return }
+                    DispatchQueue.main.async {
+                        let alert = textAlertController(
+                            context: params.context,
+                            title: SafegramConfig.tr(uz: "⚠️ Safegram Rasm Tahlili", ru: "⚠️ Проверка фото Safegram", en: "⚠️ Safegram Photo Scam Alert", lang: lang),
+                            text: scamResult.formatAlertMessage(lang: lang),
+                            actions: [
+                                TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                            ]
+                        )
+                        params.present(alert, nil, .window(.root))
+                    }
+                }
+            }
+        }
+    }
+
     var story: TelegramMediaStory?
     for media in params.message.media {
         if let media = media as? TelegramMediaStory {
@@ -41,7 +98,7 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
     if let story {
         let navigationController = params.navigationController
         let context = params.context
-        let storyContent = SingleStoryContentContextImpl(context: params.context, storyId: story.storyId, readGlobally: true)
+        let storyContent = SingleStoryContentContextImpl(context: params.context, storyId: story.storyId, readGlobally: !SafegramConfig.shared.isHideStories)
         let _ = (storyContent.state
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak navigationController] _ in

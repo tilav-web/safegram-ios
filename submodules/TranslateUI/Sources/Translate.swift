@@ -181,7 +181,9 @@ public func canTranslateChats(context: AccountContext) -> Bool {
         } else {
             chatTranslationAvailable = false
         }
-    case .alternative, .disabled:
+    case .alternative:
+        chatTranslationAvailable = true
+    case .disabled:
         chatTranslationAvailable = false
     default:
         break

@@ -15,6 +15,8 @@ import PeerNameColorItem
 import WalletContext
 import NewsFeedSupport
 import PeerInfoData
+import SafegramCore
+import SafegramUI
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -267,6 +269,11 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     } else {
         notificationsWarning = false
     }
+    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 9901, label: .text(SafegramConfig.shared.isGhostModeActive ? "Ghost" : ""), text: SafegramConfig.tr(uz: "Safegram sozlamalari", ru: "Настройки Safegram", en: "Safegram Settings", lang: presentationData.strings.baseLanguageCode), icon: PresentationResourcesSettings.security, action: {
+        if let controller = interaction.getController(), let navigationController = controller.navigationController as? NavigationController {
+            navigationController.pushViewController(makeSafegramSettingsController(context: context))
+        }
+    }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Settings_NotificationsAndSounds, icon: PresentationResourcesSettings.notifications, labelAccessibilityText: notificationsWarning ? presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil, action: {
         interaction.openSettings(.notificationsAndSounds)
     }))

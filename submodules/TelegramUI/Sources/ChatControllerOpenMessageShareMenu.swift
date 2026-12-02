@@ -11,6 +11,8 @@ import UndoUI
 import ChatShareMessageTagView
 import ReactionSelectionNode
 import TopMessageReactions
+import PresentationDataUtils
+import SafegramCore
 
 func chatShareToSavedMessagesAdditionalView(_ chatController: ChatControllerImpl, reactionItems: [ReactionItem], correlationIds: [Int64]) -> (() -> UndoOverlayControllerAdditionalView?)? {
     if !chatController.presentationInterfaceState.isPremium {
@@ -94,6 +96,41 @@ extension ChatControllerImpl {
     func openMessageShareMenu(id: EngineMessage.Id) {
         guard let messages = self.chatDisplayNode.historyNode.messageGroupInCurrentHistoryView(id), let message = messages.first else {
             return
+        }
+
+        let lang = self.presentationData.strings.baseLanguageCode
+        if message.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+            let alert = textAlertController(
+                context: self.context,
+                title: SafegramConfig.tr(uz: "🛡️ Safegram OTP Qalqoni", ru: "🛡️ Защита кодов Safegram", en: "🛡️ Safegram OTP Shield", lang: lang),
+                text: SafegramConfig.tr(
+                    uz: "Telegram kirish kodlarini (777000) boshqalarga uzatish qat'iyan bloklangan! Kodni so'ragan har qanday bot yoki shaxs — firibgar.",
+                    ru: "Пересылка сервисных кодов Telegram (777000) заблокирована! Любой, кто просит код — мошенник.",
+                    en: "Forwarding Telegram service login codes (777000) is strictly blocked to protect your account!",
+                    lang: lang
+                ),
+                actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]
+            )
+            self.present(alert, in: .window(.root))
+            return
+        }
+
+        for msg in messages {
+            for media in msg.media {
+                if let file = media as? TelegramMediaFile {
+                    let verdict = SafegramFileShield.shared.inspectFile(fileName: file.fileName, mimeType: file.mimeType, lang: lang)
+                    if verdict.isHazardous && verdict.blockForwardToOthers {
+                        let alert = textAlertController(
+                            context: self.context,
+                            title: SafegramConfig.tr(uz: "🛡️ Safegram Virus Qalqoni", ru: "🛡️ Защита от вирусов Safegram", en: "🛡️ Safegram Malware Shield", lang: lang),
+                            text: verdict.localizedWarning,
+                            actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]
+                        )
+                        self.present(alert, in: .window(.root))
+                        return
+                    }
+                }
+            }
         }
 
         let chatPresentationInterfaceState = self.presentationInterfaceState

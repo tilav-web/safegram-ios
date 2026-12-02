@@ -3,6 +3,7 @@ import Postbox
 internal import TelegramApi
 import SwiftSignalKit
 import Emoji
+import SafegramCore
 
 public enum EnqueueMessageGrouping {
     case none
@@ -772,6 +773,32 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
 }
 
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
+    let targetRawId = peerId.id._internalGetInt64Value()
+    let selfRawId = account.peerId.id._internalGetInt64Value()
+    let safeMessages = messages.filter { msg in
+        switch msg {
+        case let .message(text, _, _, mediaReference, _, _, _, _, _, _):
+            if SafegramLinkSecurity.shared.shouldBlockOutgoingTextForOtpLeak(outgoingText: text, targetPeerId: targetRawId, savedMessagesPeerId: selfRawId) {
+                return false
+            }
+            if let fileMedia = mediaReference?.media as? TelegramMediaFile {
+                let verdict = SafegramFileShield.shared.inspectFile(fileName: fileMedia.fileName, mimeType: fileMedia.mimeType)
+                if verdict.isHazardous && verdict.blockForwardToOthers && peerId != account.peerId {
+                    return false
+                }
+            }
+            return true
+        case let .forward(source, _, _, _, _):
+            if source.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId && peerId != account.peerId {
+                return false
+            }
+            return true
+        }
+    }
+    if safeMessages.isEmpty && !messages.isEmpty {
+        return .single(Array<MessageId?>(repeating: nil, count: messages.count))
+    }
+    let messages = safeMessages
     let scheduledBatch = messages.allSatisfy { message in
         message.attributes.contains { attribute in
             guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }

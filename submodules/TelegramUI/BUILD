@@ -217,6 +217,8 @@ swift_library(
         "//submodules/PeerInfoUI:PeerInfoUI",
         "//submodules/PeerAvatarGalleryUI:PeerAvatarGalleryUI",
         "//submodules/Emoji:Emoji",
+        "//submodules/SafegramCore:SafegramCore",
+        "//submodules/SafegramUI:SafegramUI",
         "//submodules/ItemListStickerPackItem:ItemListStickerPackItem",
         "//submodules/NotificationMuteSettingsUI:NotificationMuteSettingsUI",
         "//submodules/SinglePhoneInputNode:SinglePhoneInputNode",

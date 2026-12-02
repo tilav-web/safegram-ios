@@ -1,0 +1,46 @@
+name: Safegram iOS Build & Core Tests
+
+on:
+  push:
+    branches: [ main, master, "ios/**" ]
+  workflow_dispatch:
+
+jobs:
+  safegram-core-tests-and-sim-build:
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout Safegram iOS repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Cache Bazel repository & disk cache
+        uses: actions/cache@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-ios-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-ios-${{ runner.os }}-
+
+      - name: Run SafegramCore Swift Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
+        run: |
+          if [ -x ./build-input/bazel-9.2.0-darwin-arm64 ]; then
+            ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/SafegramCore:SafegramCoreTests --test_output=all
+          else
+            bazel test //submodules/SafegramCore:SafegramCoreTests --test_output=all
+          fi
+
+      - name: Build Safegram iOS Simulator App (Make.py)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          python3 build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --cacheDir ~/telegram-bazel-cache \
+            build \
+            --configurationPath build-system/safegram-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --buildNumber=1350 \
+            --configuration=debug_sim_arm64

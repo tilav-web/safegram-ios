@@ -2,9 +2,19 @@ import Foundation
 import Postbox
 internal import TelegramApi
 import SwiftSignalKit
+import SafegramCore
 
 func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, threadId: Int64?) -> Disposable {
     return postbox.installStoreMessageAction(peerId: peerId, { messages, transaction in
+        if peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+            for msg in messages {
+                SafegramLinkSecurity.shared.inspectIncomingServiceMessage(
+                    peerId: SafegramLinkSecurity.telegramServicePeerId,
+                    text: msg.text,
+                    messageDate: Date(timeIntervalSince1970: TimeInterval(msg.timestamp))
+                )
+            }
+        }
         var consumeMessageIds: [MessageId] = []
         var readReactionOrPollVotesIds: [MessageId] = []
         
@@ -140,11 +150,11 @@ func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManag
                         }
                     }
                     
-                    if allTopicsAreRead {
+                    if allTopicsAreRead && !SafegramConfig.shared.isHideRead {
                         _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
                     }
                 }
-            } else {
+            } else if !SafegramConfig.shared.isHideRead {
                 _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
             }
         }

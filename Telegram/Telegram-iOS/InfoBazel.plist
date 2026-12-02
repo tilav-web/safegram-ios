@@ -99,6 +99,19 @@
 		<string>ucbrowser</string>
 		<string>dolphin</string>
 		<string>instagram-stories</string>
+		<string>clickuz</string>
+		<string>clickup</string>
+		<string>payme</string>
+		<string>uzumbank</string>
+		<string>anorbank</string>
+		<string>tbcbank</string>
+		<string>kapitalbank</string>
+		<string>iym</string>
+		<string>nbu</string>
+		<string>agrobank</string>
+		<string>xalqbank</string>
+		<string>paynet</string>
+		<string>zoomrad</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

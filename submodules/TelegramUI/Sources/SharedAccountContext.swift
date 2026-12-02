@@ -43,6 +43,8 @@ import ChatPresentationInterfaceState
 import StorageUsageScreen
 import DebugSettingsUI
 import MediaPickerUI
+import SafegramCore
+import SafegramUI
 import ChatMediaEditorScreen
 import Photos
 import TextFormat
@@ -2652,6 +2654,20 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
 
     public func openUserGeneratedUrl(context: AccountContext, peerId: EnginePeer.Id?, url: String, webpage: TelegramMediaWebpage?, concealed: Bool, forceConcealed: Bool, skipUrlAuth: Bool, skipConcealedAlert: Bool, forceDark: Bool, present: @escaping (ViewController) -> Void, openResolved: @escaping (ResolvedUrl) -> Void, progress: Promise<Bool>?, alertDisplayUpdated: ((ViewController?) -> Void)?, concealedAlertOption: OpenUserGeneratedUrlConcealedAlertOption?) -> Disposable {
+        let presentationData = self.currentPresentationData.with { $0 }
+        let verdict = SafegramLinkSecurity.shared.inspectUrl(url, lang: presentationData.strings.baseLanguageCode)
+        if verdict.isDangerous {
+            let alert = textAlertController(
+                context: context,
+                title: SafegramConfig.tr(uz: "🛡️ Safegram Fishing Qalqoni", ru: "🛡️ Анти-фишинг Safegram", en: "🛡️ Safegram Anti-Phishing Shield", lang: presentationData.strings.baseLanguageCode),
+                text: verdict.localizedAlert,
+                actions: [
+                    TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_Cancel, action: {})
+                ]
+            )
+            present(alert)
+            return EmptyDisposable
+        }
         return OpenUserGeneratedUrl.openUserGeneratedUrl(context: context, peerId: peerId, url: url, webpage: webpage, concealed: concealed, forceConcealed: forceConcealed, skipUrlAuth: skipUrlAuth, skipConcealedAlert: skipConcealedAlert, forceDark: forceDark, present: present, openResolved: openResolved, progress: progress, alertDisplayUpdated: alertDisplayUpdated, concealedAlertOption: concealedAlertOption)
     }
 

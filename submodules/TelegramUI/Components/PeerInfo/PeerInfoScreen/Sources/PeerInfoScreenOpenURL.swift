@@ -9,6 +9,7 @@ import PresentationDataUtils
 import OverlayStatusController
 import HashtagSearchUI
 import UndoUI
+import SafegramCore
 
 extension PeerInfoScreenNode {
     func openResolved(_ result: ResolvedUrl) {
@@ -56,6 +57,19 @@ extension PeerInfoScreenNode {
     }
     
     func openUrl(url: String, concealed: Bool, forceConcealed: Bool = false, external: Bool, forceExternal: Bool = false, commit: @escaping () -> Void = {}) {
+        let verdict = SafegramLinkSecurity.shared.inspectUrl(url, lang: self.presentationData.strings.baseLanguageCode)
+        if verdict.isDangerous {
+            let alert = textAlertController(
+                context: self.context,
+                title: SafegramConfig.tr(uz: "🛡️ Safegram Xavfsizlik Ogohlantirishi", ru: "🛡️ Предупреждение Safegram", en: "🛡️ Safegram Security Alert", lang: self.presentationData.strings.baseLanguageCode),
+                text: verdict.localizedAlert,
+                actions: [
+                    TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_Cancel, action: {})
+                ]
+            )
+            self.controller?.present(alert, in: .window(.root))
+            return
+        }
         let _ = self.context.sharedContext.openUserGeneratedUrl(context: self.context, peerId: self.peerId, url: url, webpage: nil, concealed: concealed, forceConcealed: forceConcealed, skipUrlAuth: false, skipConcealedAlert: false, forceDark: false, present: { [weak self] c in
             self?.controller?.present(c, in: .window(.root))
         }, openResolved: { [weak self] tempResolved in
