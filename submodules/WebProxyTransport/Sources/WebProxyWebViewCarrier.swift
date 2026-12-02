@@ -378,6 +378,7 @@ final class WebProxyWebViewCarrier: NSObject, WKNavigationDelegate, WKUIDelegate
     }
     #endif
 
+    #if compiler(>=6.3)
     /// Geolocation. Public from iOS 27 / macOS 27; below that WebKit decides without
     /// asking the app, and `navigator.geolocation` being shimmed away is what stops the
     /// page from reaching it.
@@ -385,6 +386,7 @@ final class WebProxyWebViewCarrier: NSObject, WKNavigationDelegate, WKUIDelegate
     func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         decisionHandler(.deny)
     }
+    #endif
 
     /// Not macOS-only, and not optional: from iOS 18.4 this delegate exists on iOS too, and
     /// WebKit documents that NOT implementing it there makes the view "match the file upload

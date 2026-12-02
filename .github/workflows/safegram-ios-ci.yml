@@ -17,7 +17,7 @@ on:
 
 jobs:
   safegram-ios:
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only') && 'xcode-27' || 'macos-26' }}
+    runs-on: macos-15
     timeout-minutes: 240
 
     steps:
@@ -25,6 +25,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      - name: Select latest Xcode 26.3 on Apple Silicon runner
+        run: |
+          if [ -d "/Applications/Xcode_26.3.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          fi
+          xcodebuild -version
 
       - name: Initialize Bazel & Core Submodules (Fast Test Setup)
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only' }}

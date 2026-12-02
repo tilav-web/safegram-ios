@@ -21,6 +21,16 @@ import AlertInputFieldComponent
 //   got a system alert "Unable to Verify Phone Number" (OK only) and `notSupported`.
 // - Before authorization the hint reads `unavailable`/`high` for every number, so it is only asked for once authorized.
 
+// "+", then digits only; nil unless it is a plausible E.164 number.
+private func normalizedPhoneNumber(_ value: String) -> String? {
+    let digits = value.filter(\.isNumber)
+    guard (8 ... 15).contains(digits.count) else {
+        return nil
+    }
+    return "+" + digits
+}
+
+#if compiler(>=6.3)
 private struct SimPlanStatusCheckReport {
     let verdict: String
     let details: [String]
@@ -37,15 +47,6 @@ private func maskedPhoneNumber(_ number: String) -> String {
         return "+" + String(repeating: "•", count: digits.count)
     }
     return "+" + String(digits.prefix(2)) + String(repeating: "•", count: digits.count - 4) + String(digits.suffix(2))
-}
-
-// "+", then digits only; nil unless it is a plausible E.164 number.
-private func normalizedPhoneNumber(_ value: String) -> String? {
-    let digits = value.filter(\.isNumber)
-    guard (8 ... 15).contains(digits.count) else {
-        return nil
-    }
-    return "+" + digits
 }
 
 private func deviceModelIdentifier() -> String {
@@ -208,6 +209,10 @@ private func runSimPlanStatusCheckAndPresent(context: AccountContext, phoneNumbe
         presentSimPlanStatusResult(context: context, phoneNumber: phoneNumber, report: report, present: present)
     }
 }
+#else
+private func runSimPlanStatusCheckAndPresent(context: AccountContext, phoneNumber: String, present: @escaping (ViewController) -> Void) {
+}
+#endif
 
 private func presentSimPlanOtherNumberInput(context: AccountContext, present: @escaping (ViewController) -> Void) {
     let inputState = AlertInputFieldComponent.ExternalState()
