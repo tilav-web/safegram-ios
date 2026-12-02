@@ -17,7 +17,7 @@ on:
 
 jobs:
   safegram-ios:
-    runs-on: xcode-27
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only') && 'xcode-27' || 'macos-26' }}
     timeout-minutes: 240
 
     steps:
@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 1
 
       - name: Initialize Bazel & Core Submodules (Fast Test Setup)
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_target == 'tests_only' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only' }}
         run: |
           git submodule sync --recursive
           git submodule update --init --depth 1 \
@@ -39,7 +39,7 @@ jobs:
             submodules/TgVoipWebrtc/tgcalls
 
       - name: Initialize All Submodules (Full App / IPA Build)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target != 'tests_only' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
         run: |
           git submodule sync --recursive
           git submodule update --init --recursive --depth 1
@@ -73,7 +73,7 @@ jobs:
             --test_output=all
 
       - name: Build Safegram-iPhone-arm64.ipa (Sideloadly / AltStore Ready)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'iphone_ipa' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'iphone_ipa' }}
         run: |
           mkdir -p artifacts
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
@@ -94,7 +94,7 @@ jobs:
           mv artifacts/Telegram.ipa artifacts/Safegram-iPhone-arm64.ipa
 
       - name: Upload Safegram-iPhone-arm64.ipa Artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'iphone_ipa' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'iphone_ipa' }}
         uses: actions/upload-artifact@v4
         with:
           name: Safegram-iPhone-arm64-IPA
@@ -102,7 +102,7 @@ jobs:
           retention-days: 14
 
       - name: Build Safegram for macOS iOS Simulator
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'simulator' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'simulator' }}
         run: |
           python3 -u build-system/Make/Make.py \
             --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
