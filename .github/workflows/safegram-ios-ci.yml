@@ -1,46 +1,94 @@
-name: Safegram iOS Build & Core Tests
+name: Safegram iOS Build & IPA
 
 on:
   push:
-    branches: [ main, master, "ios/**" ]
+    branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      build_target:
+        description: "Nimani yig'amiz? (iphone_ipa = iPhone 14 Pro Sideloadly .ipa | tests_only = Faqat testlar | simulator = Simulator)"
+        required: true
+        default: "iphone_ipa"
+        type: choice
+        options:
+          - iphone_ipa
+          - simulator
+          - tests_only
 
 jobs:
-  safegram-core-tests-and-sim-build:
+  safegram-ios:
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 240
 
     steps:
-      - name: Checkout Safegram iOS repository
+      - name: Checkout Safegram iOS
         uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 1
+
+      - name: Initialize required submodules (only on full app build)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target != 'tests_only' }}
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth 1
 
       - name: Cache Bazel repository & disk cache
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-ios-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
+          key: bazel-safegram-ios-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-ios-${{ runner.os }}-
+            bazel-safegram-ios-${{ runner.os }}-
 
-      - name: Run SafegramCore Swift Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
+      - name: Ensure Bazel 9.2.0 binary
         run: |
-          if [ -x ./build-input/bazel-9.2.0-darwin-arm64 ]; then
-            ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/SafegramCore:SafegramCoreTests --test_output=all
-          else
-            bazel test //submodules/SafegramCore:SafegramCoreTests --test_output=all
+          mkdir -p build-input
+          if [ ! -x ./build-input/bazel-9.2.0-darwin-arm64 ]; then
+            curl -L "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64" -o ./build-input/bazel-9.2.0-darwin-arm64
+            chmod +x ./build-input/bazel-9.2.0-darwin-arm64
           fi
 
-      - name: Build Safegram iOS Simulator App (Make.py)
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      - name: Run SafegramCore Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
         run: |
+          ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/SafegramCore:SafegramCoreTests --test_output=all
+
+      - name: Build Safegram.ipa for iPhone (arm64 — Sideloadly / AltStore ready)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'iphone_ipa' }}
+        run: |
+          mkdir -p artifacts
           python3 build-system/Make/Make.py \
+            --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
             --overrideXcodeVersion \
             --cacheDir ~/telegram-bazel-cache \
             build \
             --configurationPath build-system/safegram-configuration.json \
-            --codesigningInformationPath build-system/fake-codesigning \
+            --xcodeManagedCodesigning \
+            --disableExtensions \
+            --disableProvisioningProfiles \
+            --outputBuildArtifactsPath artifacts \
+            --buildNumber=1350 \
+            --configuration=release_arm64
+          mv artifacts/Telegram.ipa artifacts/Safegram-iPhone-arm64.ipa
+
+      - name: Upload Safegram-iPhone-arm64.ipa Artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'iphone_ipa' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Safegram-iPhone-arm64-IPA
+          path: artifacts/Safegram-iPhone-arm64.ipa
+          retention-days: 14
+
+      - name: Build Safegram for macOS iOS Simulator
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'simulator' }}
+        run: |
+          python3 build-system/Make/Make.py \
+            --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
+            --overrideXcodeVersion \
+            --cacheDir ~/telegram-bazel-cache \
+            build \
+            --configurationPath build-system/safegram-configuration.json \
+            --xcodeManagedCodesigning \
+            --disableExtensions \
+            --disableProvisioningProfiles \
             --buildNumber=1350 \
             --configuration=debug_sim_arm64
