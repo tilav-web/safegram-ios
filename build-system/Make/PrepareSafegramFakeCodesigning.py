@@ -5,6 +5,7 @@ for standalone host unit tests."""
 
 import argparse
 import os
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -26,7 +27,32 @@ def rewrite_value(val, new_bundle_id):
     return val
 
 
+def patch_module_bazel_for_intel_host(base_path):
+    if platform.machine() != "x86_64":
+        return
+    mod_path = os.path.join(base_path, "MODULE.bazel")
+    with open(mod_path, "r", encoding="utf-8") as f:
+        text = f.read()
+    updated = (
+        text.replace("wasi-sdk-33.0-arm64-macos", "wasi-sdk-33.0-x86_64-macos")
+        .replace(
+            "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
+            "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3",
+        )
+        .replace("lean-4.34.1-darwin_aarch64", "lean-4.34.1-darwin")
+        .replace(
+            "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
+            "c2fee70250444e46c1106a27bddfef948d1e563eef431eaac05bb946b2f73d3a",
+        )
+    )
+    if updated != text:
+        with open(mod_path, "w", encoding="utf-8") as f:
+            f.write(updated)
+        print("Patched MODULE.bazel host archives for x86_64 macOS runner.")
+
+
 def bootstrap_empty_config_repo(base_path, bazel_path):
+    patch_module_bazel_for_intel_host(base_path)
     cfg_repo = os.path.join(base_path, "build-input", "configuration-repository")
     prov_dir = os.path.join(cfg_repo, "provisioning")
     os.makedirs(prov_dir, exist_ok=True)

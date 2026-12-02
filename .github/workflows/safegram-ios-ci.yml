@@ -14,10 +14,18 @@ on:
           - iphone_ipa
           - simulator
           - tests_only
+      runner_label:
+        description: "macOS server turi (macos-15-intel = Navbatsiz 4-yadro 14GB RAM | macos-15 = Apple Silicon)"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
 
 jobs:
   safegram-ios:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner_label || 'macos-15-intel' }}
     timeout-minutes: 240
 
     steps:
@@ -26,12 +34,13 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Select latest Xcode 26.3 on Apple Silicon runner
+      - name: Select latest Xcode 26.3 on macOS runner
         run: |
           if [ -d "/Applications/Xcode_26.3.app" ]; then
             sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
           fi
           xcodebuild -version
+          uname -m
 
       - name: Initialize Bazel & Core Submodules (Fast Test Setup)
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only' }}
@@ -55,26 +64,29 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-safegram-ios-${{ runner.os }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
+          key: bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
           restore-keys: |
-            bazel-safegram-ios-${{ runner.os }}-
+            bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Ensure Bazel 9.2.0 binary & Architecture Guards
         run: |
           mkdir -p build-input ~/telegram-bazel-cache
-          if [ ! -x ./build-input/bazel-9.2.0-darwin-arm64 ]; then
-            curl -sSL "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64" -o ./build-input/bazel-9.2.0-darwin-arm64
-            chmod +x ./build-input/bazel-9.2.0-darwin-arm64
+          HOST_ARCH=$(uname -m)
+          BAZEL_BIN="./build-input/bazel-9.2.0-darwin-${HOST_ARCH}"
+          echo "BAZEL_BIN=${BAZEL_BIN}" >> "$GITHUB_ENV"
+          if [ ! -x "$BAZEL_BIN" ]; then
+            curl -sSL "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-${HOST_ARCH}" -o "$BAZEL_BIN"
+            chmod +x "$BAZEL_BIN"
           fi
           python3 build-system/Make/PostboxImportCheck.py
           python3 build-system/Make/QuickJSImportCheck.py
           python3 build-system/Make/PrepareSafegramFakeCodesigning.py \
             --bootstrap-config-only \
-            --bazel ./build-input/bazel-9.2.0-darwin-arm64
+            --bazel "$BAZEL_BIN"
 
       - name: Run SafegramCore Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
         run: |
-          ./build-input/bazel-9.2.0-darwin-arm64 test \
+          "$BAZEL_BIN" test \
             //submodules/SafegramCore:SafegramCoreTests \
             --disk_cache=$HOME/telegram-bazel-cache \
             --test_output=all
@@ -88,7 +100,7 @@ jobs:
             --bundle-id org.safegram.tilav \
             --output-dir build-input/fake-codesigning-safegram
           python3 -u build-system/Make/Make.py \
-            --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
+            --bazel="$BAZEL_BIN" \
             --overrideXcodeVersion \
             --cacheDir "$HOME/telegram-bazel-cache" \
             build \
@@ -112,7 +124,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'simulator' }}
         run: |
           python3 -u build-system/Make/Make.py \
-            --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
+            --bazel="$BAZEL_BIN" \
             --overrideXcodeVersion \
             --cacheDir "$HOME/telegram-bazel-cache" \
             build \
