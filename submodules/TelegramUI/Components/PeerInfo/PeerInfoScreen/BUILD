@@ -11,6 +11,7 @@ swift_library(
     ],
     deps = [
         "//submodules/UrlWhitelist",
+        "//submodules/AlertUI",
         "//submodules/SafegramCore:SafegramCore",
         "//submodules/SafegramUI:SafegramUI",
         "//submodules/TelegramUI/Components/NavigationBarNode",

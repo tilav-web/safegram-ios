@@ -17,7 +17,7 @@ on:
 
 jobs:
   safegram-ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 240
 
     steps:
@@ -26,7 +26,19 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Initialize required submodules (only on full app build)
+      - name: Initialize Bazel & Core Submodules (Fast Test Setup)
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_target == 'tests_only' }}
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --depth 1 \
+            build-system/bazel-rules/rules_apple \
+            build-system/bazel-rules/rules_swift \
+            build-system/bazel-rules/apple_support \
+            build-system/bazel-rules/rules_xcodeproj \
+            third-party/mtproto-engine \
+            submodules/TgVoipWebrtc/tgcalls
+
+      - name: Initialize All Submodules (Full App / IPA Build)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target != 'tests_only' }}
         run: |
           git submodule sync --recursive
@@ -40,33 +52,44 @@ jobs:
           restore-keys: |
             bazel-safegram-ios-${{ runner.os }}-
 
-      - name: Ensure Bazel 9.2.0 binary
+      - name: Ensure Bazel 9.2.0 binary & Architecture Guards
         run: |
-          mkdir -p build-input
+          mkdir -p build-input ~/telegram-bazel-cache
           if [ ! -x ./build-input/bazel-9.2.0-darwin-arm64 ]; then
-            curl -L "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64" -o ./build-input/bazel-9.2.0-darwin-arm64
+            curl -sSL "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-arm64" -o ./build-input/bazel-9.2.0-darwin-arm64
             chmod +x ./build-input/bazel-9.2.0-darwin-arm64
           fi
+          python3 build-system/Make/PostboxImportCheck.py
+          python3 build-system/Make/QuickJSImportCheck.py
+          python3 build-system/Make/PrepareSafegramFakeCodesigning.py \
+            --bootstrap-config-only \
+            --bazel ./build-input/bazel-9.2.0-darwin-arm64
 
       - name: Run SafegramCore Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
         run: |
-          ./build-input/bazel-9.2.0-darwin-arm64 test //submodules/SafegramCore:SafegramCoreTests --test_output=all
+          ./build-input/bazel-9.2.0-darwin-arm64 test \
+            //submodules/SafegramCore:SafegramCoreTests \
+            --disk_cache=$HOME/telegram-bazel-cache \
+            --test_output=all
 
-      - name: Build Safegram.ipa for iPhone (arm64 — Sideloadly / AltStore ready)
+      - name: Build Safegram-iPhone-arm64.ipa (Sideloadly / AltStore Ready)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'iphone_ipa' }}
         run: |
           mkdir -p artifacts
-          python3 build-system/Make/Make.py \
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 build-system/Make/PrepareSafegramFakeCodesigning.py \
+            --bundle-id org.safegram.tilav \
+            --output-dir build-input/fake-codesigning-safegram
+          python3 -u build-system/Make/Make.py \
             --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
             --overrideXcodeVersion \
-            --cacheDir ~/telegram-bazel-cache \
+            --cacheDir "$HOME/telegram-bazel-cache" \
             build \
             --configurationPath build-system/safegram-configuration.json \
-            --xcodeManagedCodesigning \
+            --codesigningInformationPath build-input/fake-codesigning-safegram \
             --disableExtensions \
-            --disableProvisioningProfiles \
             --outputBuildArtifactsPath artifacts \
-            --buildNumber=1350 \
+            --buildNumber=13500 \
             --configuration=release_arm64
           mv artifacts/Telegram.ipa artifacts/Safegram-iPhone-arm64.ipa
 
@@ -81,14 +104,14 @@ jobs:
       - name: Build Safegram for macOS iOS Simulator
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_target == 'simulator' }}
         run: |
-          python3 build-system/Make/Make.py \
+          python3 -u build-system/Make/Make.py \
             --bazel=./build-input/bazel-9.2.0-darwin-arm64 \
             --overrideXcodeVersion \
-            --cacheDir ~/telegram-bazel-cache \
+            --cacheDir "$HOME/telegram-bazel-cache" \
             build \
             --configurationPath build-system/safegram-configuration.json \
             --xcodeManagedCodesigning \
             --disableExtensions \
             --disableProvisioningProfiles \
-            --buildNumber=1350 \
+            --buildNumber=13500 \
             --configuration=debug_sim_arm64

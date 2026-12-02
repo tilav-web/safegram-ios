@@ -443,6 +443,7 @@ plist_fragment(
             <key>CFBundleURLSchemes</key>
             <array>
                 <string>tg</string>
+                <string>safegram</string>
                 <string>tonsite</string>
                 <string>ton</string>
                 <string>tc</string>
@@ -643,7 +644,7 @@ plist_fragment(
     template =
     """
     <key>CFBundleDisplayName</key>
-    <string>Telegram</string>
+    <string>Safegram</string>
     """
 )
 
@@ -1803,7 +1804,7 @@ plist_fragment(
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Telegram</string>
+    <string>Safegram</string>
     <key>CFBundleIdentifier</key>
     <string>{telegram_bundle_id}</string>
     <key>CFBundleName</key>
@@ -1816,6 +1817,18 @@ plist_fragment(
     <false/>
     <key>LSApplicationQueriesSchemes</key>
     <array>
+        <string>clickup</string>
+        <string>payme</string>
+        <string>uzumbank</string>
+        <string>paynet</string>
+        <string>anorbank</string>
+        <string>tbcbank</string>
+        <string>kapitalbank</string>
+        <string>iym</string>
+        <string>zoomrad</string>
+        <string>nbu</string>
+        <string>agrobank</string>
+        <string>xalqbank</string>
         <string>instagram</string>
         <string>comgooglemaps-x-callback</string>
         <string>foursquare</string>

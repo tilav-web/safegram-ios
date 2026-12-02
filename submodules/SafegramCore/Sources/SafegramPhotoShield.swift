@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Vision
 import ImageIO
 #if canImport(CoreImage)
