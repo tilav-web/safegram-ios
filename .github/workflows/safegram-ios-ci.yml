@@ -73,7 +73,7 @@ jobs:
         run: |
           mkdir -p build-input ~/telegram-bazel-cache
           HOST_ARCH=$(uname -m)
-          BAZEL_BIN="./build-input/bazel-9.2.0-darwin-${HOST_ARCH}"
+          BAZEL_BIN="$PWD/build-input/bazel-9.2.0-darwin-${HOST_ARCH}"
           echo "BAZEL_BIN=${BAZEL_BIN}" >> "$GITHUB_ENV"
           if [ ! -x "$BAZEL_BIN" ]; then
             curl -sSL "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-darwin-${HOST_ARCH}" -o "$BAZEL_BIN"
