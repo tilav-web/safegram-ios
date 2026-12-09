@@ -126,6 +126,8 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APPSTORE_ID: ${{ secrets.APPLE_APPSTORE_ID }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
           APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
           APPLE_PROVISIONING_PROFILES_TAR_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILES_TAR_BASE64 }}
@@ -144,6 +146,10 @@ jobs:
           cfg['team_id'] = os.environ['APPLE_TEAM_ID']
           if os.environ.get('APPLE_APPSTORE_ID'):
               cfg['appstore_id'] = os.environ['APPLE_APPSTORE_ID']
+          if os.environ.get('TELEGRAM_API_ID'):
+              cfg['api_id'] = os.environ['TELEGRAM_API_ID']
+          if os.environ.get('TELEGRAM_API_HASH'):
+              cfg['api_hash'] = os.environ['TELEGRAM_API_HASH']
           cfg['is_internal_build'] = 'false'
           cfg['is_appstore_build'] = 'true'
           with open('build-input/appstore-configuration.json', 'w', encoding='utf-8') as f:

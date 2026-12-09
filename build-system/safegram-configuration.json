@@ -1,7 +1,7 @@
 {
 	"bundle_id": "org.safegram.tilav",
 	"api_id": "31108583",
-	"api_hash": "8ec3688a25a62842e04d32035cd15821",
+	"api_hash": "REPLACE_VIA_GITHUB_SECRET",
 	"team_id": "5X34MBVJUJ",
 	"app_center_id": "0",
 	"is_internal_build": "false",
