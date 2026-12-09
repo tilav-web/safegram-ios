@@ -151,6 +151,7 @@ def load_codesigning_data_from_git(working_dir, repo_url, temp_key_path, branch,
 def copy_profiles_from_directory(source_path, destination_path, team_id, bundle_id):
     profile_name_mapping = {
         '.SiriIntents': 'Intents',
+        '.Intents': 'Intents',
         '.NotificationContent': 'NotificationContent',
         '.NotificationService': 'NotificationService',
         '.Share': 'Share',
