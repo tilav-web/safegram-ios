@@ -172,12 +172,16 @@ jobs:
           mv artifacts/Telegram.ipa artifacts/Safegram-AppStore-arm64.ipa
 
       - name: Upload Safegram-AppStore-arm64.ipa to TestFlight (App Store Connect API)
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'appstore_testflight' && secrets.APPSTORE_CONNECT_API_KEY_ID != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'appstore_testflight' }}
         env:
           API_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
           API_KEY_P8: ${{ secrets.APPSTORE_CONNECT_API_KEY_P8 }}
         run: |
+          if [ -z "$API_KEY_ID" ] || [ -z "$API_ISSUER_ID" ] || [ -z "$API_KEY_P8" ]; then
+            echo "Skipping TestFlight upload: App Store Connect API secrets not configured."
+            exit 0
+          fi
           mkdir -p ~/.appstoreconnect/private_keys
           echo "$API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${API_KEY_ID}.p8"
           xcrun altool --upload-app \
