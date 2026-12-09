@@ -4,6 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import RangeSet
+import SafegramCore
 
 private typealias SignalKitTimer = SwiftSignalKit.Timer
 
@@ -585,7 +586,7 @@ private final class MultipartFetchManager {
                 self.parallelParts = 4 * 4
             } else {
                 self.defaultPartSize = 512 * 1024
-                self.parallelParts = 8
+                self.parallelParts = SafegramConfig.shared.downloadBoosterMode.parallelParts
             }
         } else {
             self.parallelParts = 1

@@ -20,16 +20,29 @@ public final class SafegramLinkSecurity {
     public static let telegramServicePeerId: Int64 = 777000
     public static let otpValiditySeconds: TimeInterval = 15 * 60
 
+    private static let activeOtpsDefaultsKey = "safegram_active_otps_v2"
+
     private let lock = NSLock()
+    private let defaults: UserDefaults
     private var activeOtps: [String: Date] = [:]
 
     private static let otpRegex = try! NSRegularExpression(
-        pattern: "(?:login\\s+code|login\\s+kodi|код\\s+для\\s+входа|confirmation\\s+code|tasdiqlash\\s+kodi|verification\\s+code|\\bkod\\b|\\bcode\\b|код)\\s*[:\\-]?\\s*([0-9\\-]{5,8})",
+        pattern: "(?:login\\s+code|login\\s+kodi|код\\s+для\\s+входа|confirmation\\s+code|tasdiqlash\\s+kodi|verification\\s+code|\\bkod\\b|\\bcode\\b|код)\\s*[:\\-]?\\s*([0-9\\-\\s]{5,10})",
         options: [.caseInsensitive]
     )
 
+    private static let newLoginIgnoreTerms: [String] = [
+        "new login", "yangi login", "новый вход", "вход с нового устройства",
+        "we detected a login", "akkauntingizga kirildi", "logged into your account"
+    ]
+
     private static let ipv4HostRegex = try! NSRegularExpression(
         pattern: "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
+        options: []
+    )
+
+    private static let base64TokenRegex = try! NSRegularExpression(
+        pattern: "(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{6,32}={0,2}(?![A-Za-z0-9+/=])",
         options: []
     )
 
@@ -50,7 +63,60 @@ public final class SafegramLinkSecurity {
         "xyz", "top", "icu", "buzz", "cfd", "sbs", "click", "shop", "site", "online", "live", "monster", "tk", "ml", "ga", "cf"
     ]
 
-    public init() {}
+    private static let shortenerHosts: Set<String> = [
+        "bit.ly", "t.co", "clck.ru", "cutt.ly", "tinyurl.com", "rb.gy", "shorturl.at", "goo.gl", "ow.ly", "is.gd", "rebrand.ly", "vk.cc"
+    ]
+
+    /// Spelled-out single digits in Uzbek (Latin + Cyrillic), Russian, and English
+    private static let wordToDigit: [String: Character] = [
+        // Uzbek Latin
+        "nol": "0", "bir": "1", "ikki": "2", "uch": "3", "tort": "4", "to'rt": "4",
+        "besh": "5", "olti": "6", "yetti": "7", "sakkiz": "8", "toqqiz": "9", "to'qqiz": "9",
+        // Uzbek Cyrillic
+        "нол": "0", "бир": "1", "икки": "2", "уч": "3", "тўрт": "4", "турт": "4",
+        "беш": "5", "олти": "6", "етти": "7", "саккиз": "8", "тўққиз": "9", "туккиз": "9",
+        // Russian
+        "ноль": "0", "нуль": "0", "один": "1", "раз": "1", "два": "2", "три": "3",
+        "четыре": "4", "пять": "5", "шесть": "6", "семь": "7", "восемь": "8", "девять": "9",
+        // English
+        "zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3",
+        "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"
+    ]
+
+    public init(defaults: UserDefaults? = nil) {
+        if let defaults = defaults {
+            self.defaults = defaults
+        } else if let group = UserDefaults(suiteName: SafegramConfig.appGroupSuiteName) {
+            self.defaults = group
+        } else {
+            self.defaults = .standard
+        }
+        loadPersistedOtps()
+    }
+
+    private func loadPersistedOtps(now: Date = Date()) {
+        guard let stored = defaults.dictionary(forKey: Self.activeOtpsDefaultsKey) as? [String: Double] else {
+            return
+        }
+        var loaded: [String: Date] = [:]
+        for (code, ts) in stored {
+            let exp = Date(timeIntervalSince1970: ts)
+            if exp > now {
+                loaded[code] = exp
+            }
+        }
+        lock.lock()
+        activeOtps = loaded
+        lock.unlock()
+    }
+
+    private func persistOtpsLocked() {
+        var dict: [String: Double] = [:]
+        for (code, exp) in activeOtps {
+            dict[code] = exp.timeIntervalSince1970
+        }
+        defaults.set(dict, forKey: Self.activeOtpsDefaultsKey)
+    }
 
     // MARK: - 777000 Telegram Login OTP Theft Shield
 
@@ -60,6 +126,11 @@ public final class SafegramLinkSecurity {
         guard peerId == Self.telegramServicePeerId else { return nil }
         guard now.timeIntervalSince(messageDate) < Self.otpValiditySeconds else { return nil }
 
+        let lower = text.lowercased()
+        if Self.newLoginIgnoreTerms.contains(where: { lower.contains($0) }) {
+            return nil
+        }
+
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
         guard let match = Self.otpRegex.firstMatch(in: text, options: [], range: nsRange),
               match.numberOfRanges > 1,
@@ -67,7 +138,7 @@ public final class SafegramLinkSecurity {
             return nil
         }
 
-        let cleanDigits = text[codeRange].filter { $0.isNumber }
+        let cleanDigits = String(text[codeRange].filter { $0.isNumber })
         guard cleanDigits.count >= 5 && cleanDigits.count <= 6 else { return nil }
 
         let expiry = messageDate.addingTimeInterval(Self.otpValiditySeconds)
@@ -76,8 +147,65 @@ public final class SafegramLinkSecurity {
         lock.lock()
         activeOtps[cleanDigits] = expiry
         pruneExpiredLocked(now: now)
+        persistOtpsLocked()
         lock.unlock()
         return cleanDigits
+    }
+
+    public func activeOtpCodes(now: Date = Date()) -> [String] {
+        lock.lock()
+        pruneExpiredLocked(now: now)
+        let codes = Array(activeOtps.keys)
+        lock.unlock()
+        return codes
+    }
+
+    /// Checks whether arbitrary text (chat message, OCR output, or WebView form input) contains any active 777000 OTP
+    /// even when obfuscated (spaced, hyphenated, reversed, Base64, URL-encoded, emoji/zero-width, or spelled out in UZ/RU/EN).
+    public func matchesActiveOtp(in text: String, now: Date = Date()) -> Bool {
+        let currentCodes = activeOtpCodes(now: now)
+        guard !currentCodes.isEmpty, !text.isEmpty else { return false }
+
+        let normalized = Self.normalizeUnicodeDigitsAndStripInvisibles(text)
+        let urlDecoded = normalized.removingPercentEncoding ?? normalized
+        let digitsOnly = String(urlDecoded.filter { $0.isNumber })
+        let wordsDigits = Self.extractSpelledOutDigits(from: urlDecoded)
+
+        for code in currentCodes {
+            let reversedCode = String(code.reversed())
+            if urlDecoded.contains(code) || urlDecoded.contains(reversedCode) {
+                return true
+            }
+            if digitsOnly.contains(code) || digitsOnly.contains(reversedCode) {
+                return true
+            }
+            if !wordsDigits.isEmpty && (wordsDigits.contains(code) || wordsDigits.contains(reversedCode)) {
+                return true
+            }
+        }
+
+        // Check Base64-encoded payloads (padded or unpadded)
+        let nsRange = NSRange(urlDecoded.startIndex..<urlDecoded.endIndex, in: urlDecoded)
+        for match in Self.base64TokenRegex.matches(in: urlDecoded, options: [], range: nsRange) {
+            guard let range = Range(match.range, in: urlDecoded) else { continue }
+            var token = String(urlDecoded[range])
+            let remainder = token.count % 4
+            if remainder > 0 {
+                token += String(repeating: "=", count: 4 - remainder)
+            }
+            if let decodedData = Data(base64Encoded: token),
+               let decodedStr = String(data: decodedData, encoding: .utf8) {
+                let decodedDigits = String(decodedStr.filter { $0.isNumber })
+                for code in currentCodes {
+                    let reversedCode = String(code.reversed())
+                    if decodedStr.contains(code) || decodedDigits.contains(code) || decodedDigits.contains(reversedCode) {
+                        return true
+                    }
+                }
+            }
+        }
+
+        return false
     }
 
     /// Blocks outgoing messages or forwards if they leak an active Telegram login OTP to another user, group, or bot.
@@ -90,34 +218,62 @@ public final class SafegramLinkSecurity {
         if let selfId = savedMessagesPeerId, targetPeerId == selfId {
             return false
         }
-        lock.lock()
-        pruneExpiredLocked(now: now)
-        let currentCodes = Array(activeOtps.keys)
-        lock.unlock()
-
-        guard !currentCodes.isEmpty else { return false }
-
-        // Normalize obfuscated spacing/hyphens like "1 2 3 4 5" or "12-345" that scam bots instruct victims to type!
-        let strippedDigits = outgoingText.filter { $0.isNumber }
-        for code in currentCodes {
-            if outgoingText.contains(code) || strippedDigits.contains(code) {
-                return true
-            }
-        }
-        return false
+        return matchesActiveOtp(in: outgoingText, now: now)
     }
 
     public func clearActiveOtpsForTesting() {
         lock.lock()
         activeOtps.removeAll()
+        defaults.removeObject(forKey: Self.activeOtpsDefaultsKey)
         lock.unlock()
     }
 
     private func pruneExpiredLocked(now: Date) {
+        let before = activeOtps.count
         activeOtps = activeOtps.filter { $0.value > now }
+        if activeOtps.count != before {
+            persistOtpsLocked()
+        }
     }
 
-    // MARK: - Phishing, Homograph & Dangerous Link Inspection
+    private static func normalizeUnicodeDigitsAndStripInvisibles(_ input: String) -> String {
+        var result = ""
+        result.reserveCapacity(input.count)
+        for scalar in input.unicodeScalars {
+            let v = scalar.value
+            // Strip zero-width joiners/spaces, variation selectors, keycap combiner
+            if v == 0x200B || v == 0x200C || v == 0x200D || v == 0xFEFF || v == 0xFE0F || v == 0x20E3 || v == 0x00AD {
+                continue
+            }
+            // Fullwidth digits ０..９ -> 0..9
+            if (0xFF10...0xFF19).contains(v), let ascii = UnicodeScalar(v - 0xFF10 + 0x30) {
+                result.unicodeScalars.append(ascii)
+                continue
+            }
+            result.unicodeScalars.append(scalar)
+        }
+        return result
+    }
+
+    private static func extractSpelledOutDigits(from input: String) -> String {
+        let lower = input.lowercased()
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: "`", with: "'")
+        let separators = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).subtracting(CharacterSet(charactersIn: "'"))
+        let tokens = lower.components(separatedBy: separators).filter { !$0.isEmpty }
+        var out = ""
+        for token in tokens {
+            if let digit = wordToDigit[token] {
+                out.append(digit)
+            } else if token.count == 1, let ch = token.first, ch.isNumber {
+                out.append(ch)
+            }
+        }
+        return out
+    }
+
+    // MARK: - Phishing, Spoofed Links, Shorteners & Dangerous Link Inspection
 
     public func extractUrls(from text: String) -> [String] {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
@@ -129,6 +285,48 @@ public final class SafegramLinkSecurity {
         }
     }
 
+    public func isShortenerUrl(_ rawUrl: String) -> Bool {
+        let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+        guard let host = URL(string: normalized)?.host?.lowercased() else { return false }
+        let cleanHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        return Self.shortenerHosts.contains(cleanHost)
+    }
+
+    /// Detects spoofed Markdown/HTML hyperlinks where visible text looks like `https://my.gov.uz` but points elsewhere.
+    public func inspectDisplayedUrl(displayText: String, actualUrl: String, lang: String? = nil) -> SafegramUrlVerdict {
+        let baseVerdict = inspectUrl(actualUrl, lang: lang)
+        if baseVerdict.isDangerous {
+            return baseVerdict
+        }
+        let displayedUrls = extractUrls(from: displayText)
+        guard let firstDisplayed = displayedUrls.first else {
+            return .safe
+        }
+        let normDisp = firstDisplayed.contains("://") ? firstDisplayed : "https://\(firstDisplayed)"
+        let normAct = actualUrl.contains("://") ? actualUrl : "https://\(actualUrl)"
+        guard let dispHostRaw = URL(string: normDisp)?.host?.lowercased(),
+              let actHostRaw = URL(string: normAct)?.host?.lowercased() else {
+            return .safe
+        }
+        let dispHost = dispHostRaw.hasPrefix("www.") ? String(dispHostRaw.dropFirst(4)) : dispHostRaw
+        let actHost = actHostRaw.hasPrefix("www.") ? String(actHostRaw.dropFirst(4)) : actHostRaw
+        if dispHost != actHost && !actHost.hasSuffix(".\(dispHost)") && !dispHost.hasSuffix(".\(actHost)") {
+            return SafegramUrlVerdict(
+                isDangerous: true,
+                isHighRisk: true,
+                reasonCode: "SPOOFED_DISPLAY_URL",
+                localizedAlert: SafegramConfig.tr(
+                    uz: "YASHIRIN HAVOLA ANIQLANDI! Ko'rinadigan manzil «\(dispHost)», lekin aslida «\(actHost)» saytiga olib boradi!",
+                    ru: "ОБНАРУЖЕНА ПОДМЕНА ССЫЛКИ! В тексте «\(dispHost)», но ссылка ведет на «\(actHost)»!",
+                    en: "SPOOFED LINK DETECTED! Text displays '\(dispHost)' but actually opens '\(actHost)'!",
+                    lang: lang
+                )
+            )
+        }
+        return .safe
+    }
+
     public func inspectUrl(_ rawUrl: String, lang: String? = nil) -> SafegramUrlVerdict {
         let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .safe }
@@ -136,6 +334,21 @@ public final class SafegramLinkSecurity {
         let normalized = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
         guard let url = URL(string: normalized), let rawHost = url.host?.lowercased(), !rawHost.isEmpty else {
             return .safe
+        }
+
+        // 0. `@` Userinfo Phishing Deception (e.g. https://telegram.org@evil.xyz)
+        if url.user != nil {
+            return SafegramUrlVerdict(
+                isDangerous: true,
+                isHighRisk: true,
+                reasonCode: "USERINFO_AT_SPOOF",
+                localizedAlert: SafegramConfig.tr(
+                    uz: "Chalg'ituvchi '@' belgili havola! Asl manzil: «\(rawHost)». Bu fishing usuli hisoblanadi.",
+                    ru: "Обманная ссылка с символом '@'! Реальный адрес: «\(rawHost)». Это метод фишинга.",
+                    en: "Deceptive '@' authority URL! Actual host is '\(rawHost)'. Likely a phishing trick.",
+                    lang: lang
+                )
+            )
         }
 
         let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
@@ -227,11 +440,62 @@ public final class SafegramLinkSecurity {
         return .safe
     }
 
+    /// Resolves up to `maxHops` HTTP HEAD redirects for shortened links without executing page content.
+    public func resolveRedirects(
+        urlString: String,
+        maxHops: Int = 4,
+        completion: @escaping (String) -> Void
+    ) {
+        let normalized = urlString.contains("://") ? urlString : "https://\(urlString)"
+        guard let initialUrl = URL(string: normalized), maxHops > 0 else {
+            completion(urlString)
+            return
+        }
+        resolveHop(currentUrl: initialUrl, remainingHops: maxHops, completion: completion)
+    }
+
+    private func resolveHop(currentUrl: URL, remainingHops: Int, completion: @escaping (String) -> Void) {
+        guard remainingHops > 0 else {
+            completion(currentUrl.absoluteString)
+            return
+        }
+        let delegate = SafegramNoRedirectSessionDelegate()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 4.0
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        var req = URLRequest(url: currentUrl)
+        req.httpMethod = "HEAD"
+        session.dataTask(with: req) { [weak self] _, response, _ in
+            session.finishTasksAndInvalidate()
+            guard let self = self,
+                  let http = response as? HTTPURLResponse,
+                  (300...399).contains(http.statusCode),
+                  let location = http.value(forHTTPHeaderField: "Location"),
+                  let nextUrl = URL(string: location, relativeTo: currentUrl)?.absoluteURL else {
+                completion(currentUrl.absoluteString)
+                return
+            }
+            self.resolveHop(currentUrl: nextUrl, remainingHops: remainingHops - 1, completion: completion)
+        }.resume()
+    }
+
     private static func skeletonizeHomoglyphs(_ input: String) -> String {
         let map: [Character: Character] = [
             "0": "o", "1": "l", "3": "e", "5": "s",
             "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "к": "k"
         ]
         return String(input.map { map[$0] ?? $0 })
+    }
+}
+
+private final class SafegramNoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

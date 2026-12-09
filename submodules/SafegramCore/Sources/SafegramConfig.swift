@@ -4,6 +4,8 @@ public extension Notification.Name {
     static let safegramSettingsUpdated = Notification.Name("org.safegram.tilav.settingsUpdated")
     static let safegramHiddenChatsUpdated = Notification.Name("org.safegram.tilav.hiddenChatsUpdated")
     static let safegramStoriesUpdated = Notification.Name("org.safegram.tilav.storiesUpdated")
+    static let safegramServiceMessagesReceived = Notification.Name("org.safegram.tilav.serviceMessagesReceived")
+    static let safegramThreatAlertTriggered = Notification.Name("org.safegram.tilav.threatAlertTriggered")
 }
 
 public enum SafegramThreatDeleteMode: Int {
@@ -13,8 +15,23 @@ public enum SafegramThreatDeleteMode: Int {
     case none = 3
 }
 
+public enum SafegramDownloadBoosterMode: Int {
+    case normal = 0
+    case fast = 1
+    case turbo = 2
+
+    public var parallelParts: Int {
+        switch self {
+        case .normal: return 8
+        case .fast: return 12
+        case .turbo: return 16
+        }
+    }
+}
+
 public final class SafegramConfig {
     public static let shared = SafegramConfig()
+    public static let appGroupSuiteName = "group.org.safegram.tilav"
 
     public static let emeraldDayHex: UInt32 = 0x10B981
     public static let emeraldDarkHex: UInt32 = 0x34D399
@@ -23,14 +40,30 @@ public final class SafegramConfig {
     public static let outgoingBubbleNightHex: UInt32 = 0x1E5948
     public static let safegramServicePeerId: Int64 = 888000
 
-    private let defaults: UserDefaults
+    /// Compile-time App Store compliance flag (disables Save View-Once ephemeral bypass cleanly in App Store builds).
+    public static var isAppStoreSafeBuild: Bool {
+        #if SAFEGRAM_APPSTORE_SAFE
+        return true
+        #else
+        return false
+        #endif
+    }
 
-    public init(suiteName: String? = "group.org.safegram.tilav") {
+    private let defaults: UserDefaults
+    private let forceReadLock = NSLock()
+    private var forceReadPeerIds: Set<Int64> = []
+
+    public init(suiteName: String? = SafegramConfig.appGroupSuiteName) {
         if let suiteName = suiteName, let groupDefaults = UserDefaults(suiteName: suiteName) {
             self.defaults = groupDefaults
         } else {
             self.defaults = .standard
         }
+        registerDefaults()
+    }
+
+    public init(defaults: UserDefaults) {
+        self.defaults = defaults
         registerDefaults()
     }
 
@@ -42,6 +75,7 @@ public final class SafegramConfig {
             "hideVoiceRead": true,
             "hideStories": true,
             "hideTyping": true,
+            "autoMarkReadOnReply": true,
             "showChatId": true,
             "antiDelete": false,
             "editHistory": false,
@@ -52,6 +86,8 @@ public final class SafegramConfig {
             "magicBytesScan": true,
             "iosProfileShield": true,
             "apkForwardGuard": true,
+            "downloadBoosterMode": SafegramDownloadBoosterMode.normal.rawValue,
+            "voiceToTextEnabled": true,
             "threatHighDeleteMode": SafegramThreatDeleteMode.localSanitize.rawValue,
             "threatHighBlock": false,
             "threatHighAlert": true,
@@ -145,8 +181,46 @@ public final class SafegramConfig {
     }
 
     public var isSaveViewOnceEnabled: Bool {
-        get { !isReviewSafeMode && defaults.bool(forKey: "saveViewOnce") }
+        get { !Self.isAppStoreSafeBuild && !isReviewSafeMode && defaults.bool(forKey: "saveViewOnce") }
         set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
+    }
+
+    public var isAutoMarkReadOnReplyEnabled: Bool {
+        get { defaults.bool(forKey: "autoMarkReadOnReply") }
+        set { defaults.set(newValue, forKey: "autoMarkReadOnReply"); notifyUpdated() }
+    }
+
+    public func markPeerForceReadOnce(_ peerId: Int64) {
+        forceReadLock.lock()
+        forceReadPeerIds.insert(peerId)
+        forceReadLock.unlock()
+    }
+
+    public func consumeForceReadPeer(_ peerId: Int64) -> Bool {
+        forceReadLock.lock()
+        let removed = forceReadPeerIds.remove(peerId) != nil
+        forceReadLock.unlock()
+        return removed
+    }
+
+    public var isAntiFakeBankingEnabled: Bool {
+        get { defaults.bool(forKey: "antiFakeBanking") }
+        set { defaults.set(newValue, forKey: "antiFakeBanking"); notifyUpdated() }
+    }
+
+    public var isMagicBytesScanEnabled: Bool {
+        get { defaults.bool(forKey: "magicBytesScan") }
+        set { defaults.set(newValue, forKey: "magicBytesScan"); notifyUpdated() }
+    }
+
+    public var downloadBoosterMode: SafegramDownloadBoosterMode {
+        get { SafegramDownloadBoosterMode(rawValue: defaults.integer(forKey: "downloadBoosterMode")) ?? .normal }
+        set { defaults.set(newValue.rawValue, forKey: "downloadBoosterMode"); notifyUpdated() }
+    }
+
+    public var isVoiceToTextEnabled: Bool {
+        get { defaults.bool(forKey: "voiceToTextEnabled") }
+        set { defaults.set(newValue, forKey: "voiceToTextEnabled"); notifyUpdated() }
     }
 
     public var isConfirmVoiceVideoEnabled: Bool {

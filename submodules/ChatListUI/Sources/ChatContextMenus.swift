@@ -4,6 +4,7 @@ import SwiftSignalKit
 import ContextUI
 import AccountContext
 import TelegramCore
+import SafegramCore
 import Display
 import TelegramUIPreferences
 import OverlayStatusController
@@ -598,6 +599,24 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                  break
                             }
                         }
+                    }
+
+                    if SafegramHiddenChatsManager.shared.canHidePeer(peerRawId: peerId.id._internalGetInt64Value(), selfRawId: context.account.peerId.id._internalGetInt64Value()) {
+                        let currentlyHidden = SafegramHiddenChatsManager.shared.isPeerHidden(peerId.toInt64())
+                        let lang = presentationData.strings.baseLanguageCode
+                        let hideTitle = currentlyHidden
+                            ? SafegramConfig.tr(uz: "Seyfdan chiqarish", ru: "Показать из сейфа", en: "Unhide from Vault", lang: lang)
+                            : SafegramConfig.tr(uz: "Yashirin seyfga olish", ru: "Скрыть в сейф", en: "Hide to Vault", lang: lang)
+                        items.append(.action(ContextMenuActionItem(
+                            text: hideTitle,
+                            icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)
+                            },
+                            action: { _, f in
+                                SafegramHiddenChatsManager.shared.setPeerHidden(peerId.toInt64(), hidden: !currentlyHidden)
+                                f(.default)
+                            }
+                        )))
                     }
 
                     if let item = items.last, case .separator = item {

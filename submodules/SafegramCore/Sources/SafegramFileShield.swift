@@ -7,6 +7,7 @@ public enum SafegramFileThreatKind: String {
     case iosCertificate        // .cer, .crt, .der, .p12, .pfx
     case iosSideloadPackage    // .ipa, .tipa, .deb, .dylib
     case iosCalendarPhishing   // .ics containing phishing URLs / fake alerts
+    case maliciousDocument     // RTL spoofing, double extension, PDF JS/Launch, ZIP ZipSlip, HTML/SVG/Office phishing
     case crossPlatformMalware  // .apk, .xapk, .dex, .exe, .scr, .bat, .vbs, .msi (Forward & Family Guard)
     case blacklistedHash       // SHA-256 matched against api.safegram.uz threat database
 }
@@ -40,10 +41,48 @@ public struct SafegramThreatRule: Codable, Equatable {
     public let action: String
     public let description: String
     public let enabled: Bool
+
+    public init(
+        id: String,
+        sha256Hash: String?,
+        threatName: String,
+        fileExtension: String? = nil,
+        severity: String,
+        action: String,
+        description: String = "",
+        enabled: Bool = true
+    ) {
+        self.id = id
+        self.sha256Hash = sha256Hash
+        self.threatName = threatName
+        self.fileExtension = fileExtension
+        self.severity = severity
+        self.action = action
+        self.description = description
+        self.enabled = enabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, sha256Hash, threatName, fileExtension, severity, action, description, enabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        self.sha256Hash = try? c.decodeIfPresent(String.self, forKey: .sha256Hash)
+        self.threatName = (try? c.decode(String.self, forKey: .threatName)) ?? "Malicious File"
+        self.fileExtension = try? c.decodeIfPresent(String.self, forKey: .fileExtension)
+        self.severity = (try? c.decode(String.self, forKey: .severity)) ?? "HIGH"
+        self.action = (try? c.decode(String.self, forKey: .action)) ?? "BLOCK_AND_DELETE"
+        self.description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? ""
+        self.enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+    }
 }
 
 public struct SafegramStoryItem: Codable, Equatable {
     public let id: String
+    public let channelUsername: String?
+    public let telegramMessageId: Int?
     public let channelTitle: String
     public let mediaType: String
     public let mediaUrl: String
@@ -52,6 +91,63 @@ public struct SafegramStoryItem: Codable, Equatable {
     public let actionUrl: String?
     public let actionText: String?
     public let durationSeconds: Int
+    public let likesCount: Int?
+    public let createdAt: String?
+    public let expiresAt: String?
+
+    public init(
+        id: String,
+        channelUsername: String? = nil,
+        telegramMessageId: Int? = nil,
+        channelTitle: String,
+        mediaType: String,
+        mediaUrl: String,
+        thumbnailUrl: String? = nil,
+        caption: String? = nil,
+        actionUrl: String? = nil,
+        actionText: String? = nil,
+        durationSeconds: Int = 5,
+        likesCount: Int? = nil,
+        createdAt: String? = nil,
+        expiresAt: String? = nil
+    ) {
+        self.id = id
+        self.channelUsername = channelUsername
+        self.telegramMessageId = telegramMessageId
+        self.channelTitle = channelTitle
+        self.mediaType = mediaType
+        self.mediaUrl = mediaUrl
+        self.thumbnailUrl = thumbnailUrl
+        self.caption = caption
+        self.actionUrl = actionUrl
+        self.actionText = actionText
+        self.durationSeconds = durationSeconds
+        self.likesCount = likesCount
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, channelUsername, telegramMessageId, channelTitle, mediaType, mediaUrl, thumbnailUrl, caption, actionUrl, actionText, durationSeconds, likesCount, createdAt, expiresAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.channelUsername = try? c.decodeIfPresent(String.self, forKey: .channelUsername)
+        self.telegramMessageId = try? c.decodeIfPresent(Int.self, forKey: .telegramMessageId)
+        self.channelTitle = (try? c.decodeIfPresent(String.self, forKey: .channelTitle)) ?? "Safegram"
+        self.mediaType = (try? c.decodeIfPresent(String.self, forKey: .mediaType)) ?? "photo"
+        self.mediaUrl = (try? c.decodeIfPresent(String.self, forKey: .mediaUrl)) ?? ""
+        self.thumbnailUrl = try? c.decodeIfPresent(String.self, forKey: .thumbnailUrl)
+        self.caption = try? c.decodeIfPresent(String.self, forKey: .caption)
+        self.actionUrl = try? c.decodeIfPresent(String.self, forKey: .actionUrl)
+        self.actionText = try? c.decodeIfPresent(String.self, forKey: .actionText)
+        self.durationSeconds = (try? c.decodeIfPresent(Int.self, forKey: .durationSeconds)) ?? 5
+        self.likesCount = try? c.decodeIfPresent(Int.self, forKey: .likesCount)
+        self.createdAt = try? c.decodeIfPresent(String.self, forKey: .createdAt)
+        self.expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
+    }
 }
 
 public final class SafegramFileShield {
@@ -63,7 +159,6 @@ public final class SafegramFileShield {
 
     private let lock = NSLock()
     private var rulesByHash: [String: SafegramThreatRule] = [:]
-    private var activeStories: [SafegramStoryItem] = []
 
     /// Extensions that directly compromise iOS (MDM, VPN/DNS hijack, rogue Root CA, sideload packages)
     private static let iosNativeBlockExtensions: Set<String> = [
@@ -127,8 +222,45 @@ public final class SafegramFileShield {
         fullFileHashHex: String? = nil,
         lang: String? = nil
     ) -> SafegramFileVerdict {
-        let normalizedName = (fileName ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rawName = (fileName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedName = rawName.lowercased()
         let normalizedMime = (mimeType ?? "").lowercased()
+        let magicEnabled = SafegramConfig.shared.isMagicBytesScanEnabled
+
+        // 0. Unicode RTL Override Spoofing (e.g. "photo_\u{202E}gpj.apk") & Deceptive Double Extensions
+        if Self.hasUnicodeRtlSpoofing(rawName) {
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Unicode RTL Spoofed Filename",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "DIQQAT! Fayl nomida yashirin Unicode RTL belgisi aniqlandi — firibgarlar virus kengaytmasini rasm/hujjat kabi ko'rsatishga uringan!",
+                    ru: "ВНИМАНИЕ! В имени файла скрытый символ Unicode RTL — попытка замаскировать опасный файл под фото или документ!",
+                    en: "DANGER! Filename contains hidden Unicode RTL override characters used to disguise malware!",
+                    lang: lang
+                )
+            )
+        }
+
+        if Self.hasDeceptiveDoubleExtension(normalizedName) {
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Deceptive Double-Extension File",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
+                    ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",
+                    en: "DANGER! Deceptive double-extension file disguised as an image or document!",
+                    lang: lang
+                )
+            )
+        }
 
         // 1. Check SHA-256 Blacklist first
         let computedHash: String? = fullFileHashHex?.lowercased()
@@ -157,7 +289,7 @@ public final class SafegramFileShield {
         // 2. iOS Configuration / MDM / VPN Profile Detection (Extension, MIME, or XML Plist Magic Bytes)
         let matchesIosProfileExt = Self.iosNativeBlockExtensions.contains { normalizedName.hasSuffix($0) }
         let matchesIosProfileMime = normalizedMime.contains("x-apple-aspen-config") || normalizedMime.contains("mobileconfig")
-        let matchesIosProfileMagic = Self.containsIosConfigProfileSignature(fileDataPrefix)
+        let matchesIosProfileMagic = magicEnabled && Self.containsIosConfigProfileSignature(fileDataPrefix)
 
         if SafegramConfig.shared.isIosProfileShieldEnabled && (matchesIosProfileExt || matchesIosProfileMime || matchesIosProfileMagic) {
             return SafegramFileVerdict(
@@ -234,7 +366,7 @@ public final class SafegramFileShield {
 
         // 6. Cross-Platform Malware (.apk / .exe / disguised JPEG.apk / MZ / classes.dex) — Family & Forward Guard!
         let matchesCrossExt = Self.crossPlatformMalwareExtensions.contains { normalizedName.hasSuffix($0) }
-        let matchesApkOrExeMagic = Self.containsApkOrExeMagicBytes(fileDataPrefix)
+        let matchesApkOrExeMagic = magicEnabled && Self.containsApkOrExeMagicBytes(fileDataPrefix)
         let matchesApkMime = normalizedMime.contains("vnd.android.package-archive") || normalizedMime.contains("x-msdownload")
 
         if SafegramConfig.shared.isApkForwardGuardEnabled && (matchesCrossExt || matchesApkOrExeMagic || matchesApkMime) {
@@ -254,7 +386,147 @@ public final class SafegramFileShield {
             )
         }
 
+        // 7. Malicious PDF / ZIP / HTML / SVG / Macro-Enabled Office Document Inspection
+        if let pdfReason = Self.inspectPdfForThreats(fileName: normalizedName, mimeType: normalizedMime, data: fileDataPrefix) {
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Suspicious PDF (\(pdfReason))",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "XAVFLI PDF HUJJAT! Fayl ichida zararli skript yoki yashirin buyruq (\(pdfReason)) aniqlandi!",
+                    ru: "ОПАСНЫЙ PDF-ДОКУМЕНТ! Внутри обнаружен вредоносный скрипт или команда (\(pdfReason))!",
+                    en: "DANGEROUS PDF! Embedded script or suspicious action (\(pdfReason)) detected!",
+                    lang: lang
+                )
+            )
+        }
+
+        if let zipReason = Self.inspectZipForThreats(fileName: normalizedName, mimeType: normalizedMime, data: fileDataPrefix) {
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Hazardous Archive (\(zipReason))",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "XAVFLI ARXIV! Arxiv ichida zararli fayl yoki ZipSlip hujumi (\(zipReason)) aniqlandi!",
+                    ru: "ОПАСНЫЙ АРХИВ! Обнаружен вредоносный файл или атака ZipSlip (\(zipReason))!",
+                    en: "HAZARDOUS ARCHIVE! Hidden malware or ZipSlip traversal (\(zipReason)) detected!",
+                    lang: lang
+                )
+            )
+        }
+
+        if let docReason = Self.inspectHtmlSvgOrOfficeForThreats(fileName: normalizedName, mimeType: normalizedMime, data: fileDataPrefix) {
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Phishing / Script Document (\(docReason))",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "FISHING / SKRIPT XAVFI! Hujjat ichida zararli skript, makro yoki karta/parol o'g'irlovchi shakl (\(docReason)) aniqlandi!",
+                    ru: "УГРОЗА ФИШИНГА! В файле обнаружен вредоносный скрипт, макрос или форма кражи данных (\(docReason))!",
+                    en: "PHISHING / SCRIPT ALERT! Malicious script, macro, or credential harvesting form (\(docReason)) detected!",
+                    lang: lang
+                )
+            )
+        }
+
         return .clean
+    }
+
+    public static func hasUnicodeRtlSpoofing(_ fileName: String) -> Bool {
+        for scalar in fileName.unicodeScalars {
+            let v = scalar.value
+            if v == 0x202E || v == 0x202D || v == 0x202A || v == 0x202B || (0x2066...0x2069).contains(v) {
+                return true
+            }
+        }
+        return false
+    }
+
+    public static func hasDeceptiveDoubleExtension(_ normalizedName: String) -> Bool {
+        let baitExts = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".mp4", ".mp3", ".txt"]
+        let dangerExts = [".apk", ".exe", ".scr", ".bat", ".cmd", ".vbs", ".msi", ".ps1", ".hta", ".jar", ".mobileconfig", ".mobileprovision", ".ipa", ".p12"]
+        for danger in dangerExts where normalizedName.hasSuffix(danger) {
+            let stem = String(normalizedName.dropLast(danger.count))
+            if baitExts.contains(where: { stem.hasSuffix($0) }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func inspectPdfForThreats(fileName: String, mimeType: String, data: Data?) -> String? {
+        guard let data = data, !data.isEmpty else { return nil }
+        let isPdf = fileName.hasSuffix(".pdf") || mimeType.contains("pdf") || data.prefix(5) == Data("%PDF-".utf8)
+        guard isPdf, let raw = String(data: data.prefix(16384), encoding: .isoLatin1) else { return nil }
+        let markers = ["/JavaScript", "/JS ", "/JS(", "/Launch", "/RichMedia", "/EmbeddedFiles"]
+        for m in markers where raw.contains(m) {
+            return m.trimmingCharacters(in: .whitespaces)
+        }
+        if raw.contains("/URI") {
+            let urls = SafegramLinkSecurity.shared.extractUrls(from: raw)
+            if urls.contains(where: { SafegramLinkSecurity.shared.inspectUrl($0).isDangerous }) {
+                return "Phishing /URI"
+            }
+        }
+        return nil
+    }
+
+    private static func inspectZipForThreats(fileName: String, mimeType: String, data: Data?) -> String? {
+        guard let data = data, data.count >= 4 else { return nil }
+        let isZip = fileName.hasSuffix(".zip") || fileName.hasSuffix(".rar") || mimeType.contains("zip")
+        let hasZipMagic = [UInt8](data.prefix(4)) == [0x50, 0x4B, 0x03, 0x04]
+        guard (isZip || hasZipMagic), let raw = String(data: data.prefix(16384), encoding: .isoLatin1) else { return nil }
+        if raw.contains("../") || raw.contains("..\\") {
+            return "ZipSlip"
+        }
+        if isZip {
+            let lower = raw.lowercased()
+            let hiddenDanger = [".apk", ".exe", ".scr", ".bat", ".vbs", ".mobileconfig", ".ipa"]
+            for ext in hiddenDanger where lower.contains(ext) {
+                return ext
+            }
+        }
+        return nil
+    }
+
+    private static func inspectHtmlSvgOrOfficeForThreats(fileName: String, mimeType: String, data: Data?) -> String? {
+        if fileName.hasSuffix(".docm") || fileName.hasSuffix(".xlsm") || fileName.hasSuffix(".pptm") {
+            return "Office Macro"
+        }
+        guard let data = data, !data.isEmpty,
+              let raw = String(data: data.prefix(16384), encoding: .utf8) ?? String(data: data.prefix(16384), encoding: .isoLatin1) else {
+            return nil
+        }
+        let lower = raw.lowercased()
+        if lower.contains("vbaproject.bin") {
+            return "VBA Macro"
+        }
+        let isSvg = fileName.hasSuffix(".svg") || mimeType.contains("svg")
+        if isSvg && (lower.contains("<script") || lower.contains("javascript:") || lower.contains("onload=")) {
+            return "SVG Script"
+        }
+        let isHtml = fileName.hasSuffix(".html") || fileName.hasSuffix(".htm") || fileName.hasSuffix(".mht") || mimeType.contains("text/html")
+        if isHtml {
+            if lower.contains("api.telegram.org/bot") {
+                return "Telegram Bot Exfiltration"
+            }
+            if lower.contains("<form") && (lower.contains("type=\"password\"") || lower.contains("8600") || lower.contains("9860") || lower.contains("cvv")) {
+                return "Phishing Form"
+            }
+            if lower.contains(".apk") && (lower.contains("download") || lower.contains("location.href")) {
+                return "Hidden APK Downloader"
+            }
+        }
+        return nil
     }
 
     private static func containsIosConfigProfileSignature(_ prefix: Data?) -> Bool {
@@ -303,42 +575,28 @@ public final class SafegramFileShield {
         return urls.contains { SafegramLinkSecurity.shared.inspectUrl($0).isDangerous }
     }
 
-    /// Syncs threat rules and SafeGram security stories (888000) from `https://api.safegram.uz`.
-    public func syncWithBackend() {
-        guard let baseUrl = Self.apiEndpoints.first else { return }
-        if let rulesUrl = URL(string: "\(baseUrl)/api/rules") {
-            URLSession.shared.dataTask(with: rulesUrl) { [weak self] data, _, _ in
-                guard let self = self, let data = data else { return }
-                if let decoded = try? JSONDecoder().decode([SafegramThreatRule].self, from: data) {
-                    self.lock.lock()
-                    for r in decoded where r.enabled {
-                        if let h = r.sha256Hash?.lowercased(), !h.isEmpty {
-                            self.rulesByHash[h] = r
-                        }
-                    }
-                    self.lock.unlock()
-                }
-            }.resume()
-        }
-
-        if let storiesUrl = URL(string: "\(baseUrl)/api/stories/active") {
-            URLSession.shared.dataTask(with: storiesUrl) { [weak self] data, _, _ in
-                guard let self = self, let data = data else { return }
-                if let stories = try? JSONDecoder().decode([SafegramStoryItem].self, from: data) {
-                    self.lock.lock()
-                    self.activeStories = stories
-                    self.lock.unlock()
-                    DispatchQueue.main.async {
-                        NotificationCenter.default.post(name: .safegramStoriesUpdated, object: nil)
-                    }
-                }
-            }.resume()
+    /// Merges remote rules synced from `https://api.safegram.uz/api/safegram/rules`.
+    public func applyRemoteRules(_ rules: [SafegramThreatRule]) {
+        lock.lock()
+        defer { lock.unlock() }
+        for r in rules {
+            guard let h = r.sha256Hash?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !h.isEmpty else {
+                continue
+            }
+            if r.enabled {
+                rulesByHash[h] = r
+            } else {
+                rulesByHash.removeValue(forKey: h)
+            }
         }
     }
 
+    /// Syncs threat rules, stories, profile, and bank configs from `https://api.safegram.uz/api/safegram/*`.
+    public func syncWithBackend() {
+        SafegramSyncService.shared.syncAllPublicResources()
+    }
+
     public func getActiveStories() -> [SafegramStoryItem] {
-        lock.lock()
-        defer { lock.unlock() }
-        return activeStories
+        return SafegramSyncService.shared.getActiveStories()
     }
 }

@@ -119,7 +119,22 @@ extension ChatControllerImpl {
         for msg in messages {
             for media in msg.media {
                 if let file = media as? TelegramMediaFile {
-                    let verdict = SafegramFileShield.shared.inspectFile(fileName: file.fileName, mimeType: file.mimeType, lang: lang)
+                    var prefix: Data?
+                    var shaHex: String?
+                    if let path = self.context.account.postbox.mediaBox.completedResourcePath(file.resource),
+                       let mapped = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+                        prefix = mapped.prefix(16384)
+                        if mapped.count <= 25 * 1024 * 1024 {
+                            shaHex = SafegramFileShield.sha256Hex(of: mapped)
+                        }
+                    }
+                    let verdict = SafegramFileShield.shared.inspectFile(
+                        fileName: file.fileName,
+                        mimeType: file.mimeType,
+                        fileDataPrefix: prefix,
+                        fullFileHashHex: shaHex,
+                        lang: lang
+                    )
                     if verdict.isHazardous && verdict.blockForwardToOthers {
                         let alert = textAlertController(
                             context: self.context,

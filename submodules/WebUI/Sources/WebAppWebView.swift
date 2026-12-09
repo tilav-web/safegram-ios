@@ -4,6 +4,7 @@ import Display
 import WebKit
 import SwiftSignalKit
 import TelegramCore
+import SafegramCore
 
 private let findActiveElementY = """
 function getOffset(el) {
@@ -117,9 +118,53 @@ function tgBrowserDisconnectObserver() {
 });
 """
 
+private let safegramOtpWebShieldSource = """
+(function() {
+    if (window.__safegramOtpShieldInstalled) { return; }
+    window.__safegramOtpShieldInstalled = true;
+    function inspect(val) {
+        if (!val) { return; }
+        var str = typeof val === 'string' ? val : '';
+        if (!str && typeof val === 'object') {
+            try { str = JSON.stringify(val); } catch (e) {}
+        }
+        if (str && str.length >= 5 && str.length <= 2048) {
+            try {
+                window.webkit.messageHandlers.safegramOtpShield.postMessage(str);
+            } catch (e) {}
+        }
+    }
+    document.addEventListener('input', function(e) {
+        if (e && e.target && typeof e.target.value === 'string') {
+            inspect(e.target.value);
+        }
+    }, true);
+    document.addEventListener('paste', function(e) {
+        if (e && e.clipboardData) {
+            inspect(e.clipboardData.getData('text'));
+        }
+    }, true);
+    var origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+        window.fetch = function(input, init) {
+            if (init && init.body) { inspect(init.body); }
+            return origFetch.apply(this, arguments);
+        };
+    }
+    var origSend = XMLHttpRequest.prototype.send;
+    if (typeof origSend === 'function') {
+        XMLHttpRequest.prototype.send = function(body) {
+            if (body) { inspect(body); }
+            return origSend.apply(this, arguments);
+        };
+    }
+})();
+"""
+
 final class WebAppWebView: WKWebView {
     var handleScriptMessage: (WKScriptMessage) -> Void = { _ in }
     private(set) var trustedOrigin: String?
+    private weak var safegramOtpBannerView: UIView?
 
     var customInsets: UIEdgeInsets = .zero {
         didSet {
@@ -172,6 +217,15 @@ final class WebAppWebView: WKWebView {
         
         let videoScript = WKUserScript(source: videoSource, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         contentController.addUserScript(videoScript)
+
+        var handleSafegramOtpImpl: ((String) -> Void)?
+        contentController.add(WeakGameScriptMessageHandler { message in
+            if let candidate = message.body as? String {
+                handleSafegramOtpImpl?(candidate)
+            }
+        }, name: "safegramOtpShield")
+        let safegramOtpScript = WKUserScript(source: safegramOtpWebShieldSource, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        contentController.addUserScript(safegramOtpScript)
         
         configuration.userContentController = contentController
         
@@ -203,6 +257,49 @@ final class WebAppWebView: WKWebView {
             if let strongSelf = self {
                 strongSelf.handleScriptMessage(message)
             }
+        }
+
+        handleSafegramOtpImpl = { [weak self] candidate in
+            guard SafegramLinkSecurity.shared.matchesActiveOtp(in: candidate) else { return }
+            DispatchQueue.main.async {
+                self?.showSafegramOtpWarningBanner()
+            }
+        }
+    }
+
+    private func showSafegramOtpWarningBanner() {
+        guard self.safegramOtpBannerView == nil else { return }
+        let banner = UIView()
+        banner.backgroundColor = UIColor(red: 0.85, green: 0.15, blue: 0.18, alpha: 0.96)
+        banner.layer.cornerRadius = 12.0
+        banner.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.font = UIFont.systemFont(ofSize: 13.0, weight: .semibold)
+        label.textColor = .white
+        label.text = SafegramConfig.tr(
+            uz: "🛡️ DIQQAT! Bu Mini-App ichiga 777000 Telegram login kodingizni kiritayapsiz — bu FISHING bo'lishi mumkin! Darhol yoping.",
+            ru: "🛡️ ВНИМАНИЕ! Вы вводите код входа Telegram (777000) в Mini-App — это может быть ФИШИНГ! Немедленно закройте.",
+            en: "🛡️ WARNING! You are entering your 777000 Telegram login code in a Mini App — likely PHISHING! Close immediately."
+        )
+        label.translatesAutoresizingMaskIntoConstraints = false
+        banner.addSubview(label)
+        self.addSubview(banner)
+
+        NSLayoutConstraint.activate([
+            banner.topAnchor.constraint(equalTo: self.safeAreaLayoutGuide.topAnchor, constant: 8.0),
+            banner.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 12.0),
+            banner.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -12.0),
+            label.topAnchor.constraint(equalTo: banner.topAnchor, constant: 10.0),
+            label.bottomAnchor.constraint(equalTo: banner.bottomAnchor, constant: -10.0),
+            label.leadingAnchor.constraint(equalTo: banner.leadingAnchor, constant: 12.0),
+            label.trailingAnchor.constraint(equalTo: banner.trailingAnchor, constant: -12.0)
+        ])
+        self.safegramOtpBannerView = banner
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak banner] in
+            banner?.removeFromSuperview()
         }
     }
     

@@ -51,6 +51,7 @@ class BazelCommandLine:
         self.enable_sandbox = False
         self.disable_extensions = False
         self.disable_provisioning_profiles = False
+        self.app_store_safe = False
         self.profile_swift = False
         self.embed_watch_app = False
         self.watch_api_id = None
@@ -148,6 +149,9 @@ class BazelCommandLine:
 
     def set_disable_provisioning_profiles(self):
         self.disable_provisioning_profiles = True
+
+    def set_app_store_safe(self):
+        self.app_store_safe = True
 
     def set_profile_swift(self, value):
         self.profile_swift = value
@@ -316,6 +320,9 @@ class BazelCommandLine:
 
         if self.disable_provisioning_profiles:
             combined_arguments += ['--//Telegram:disableProvisioningProfiles']
+
+        if self.app_store_safe:
+            combined_arguments += ['--@build_bazel_rules_swift//swift:copt=-DSAFEGRAM_APPSTORE_SAFE']
 
         combined_arguments += self.common_args
         combined_arguments += self.common_build_args
@@ -681,6 +688,8 @@ def build(bazel, arguments):
         bazel_command_line.set_disable_extensions()
     if arguments.disableProvisioningProfiles:
         bazel_command_line.set_disable_provisioning_profiles()
+    if arguments.appStoreSafe:
+        bazel_command_line.set_app_store_safe()
 
     bazel_command_line.set_split_swiftmodules(arguments.enableParallelSwiftmoduleGeneration)
 
@@ -1210,6 +1219,12 @@ if __name__ == '__main__':
         type=str,
         help='Absolute path to the watchkitapp .mobileprovision file.',
         metavar='path'
+    )
+    buildParser.add_argument(
+        '--appStoreSafe',
+        action='store_true',
+        default=False,
+        help='Compile with -DSAFEGRAM_APPSTORE_SAFE for App Store / TestFlight compliance.'
     )
 
     remote_build_parser = subparsers.add_parser('remote-build', help='Build the app using a remote environment.')

@@ -17,6 +17,7 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import PeerInfoData
+import SafegramCore
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -230,6 +231,32 @@ func infoItems(
             )
         }
         
+        if SafegramConfig.shared.isShowChatId {
+            let rawId = user.id.id._internalGetInt64Value()
+            let dcSuffix: String
+            if let rep = user.profileImageRepresentations.first, let res = rep.resource as? CloudPeerPhotoSizeMediaResource {
+                dcSuffix = " • DC\(res.datacenterId)"
+            } else {
+                dcSuffix = ""
+            }
+            let idText = "\(rawId)\(dcSuffix)"
+            items[currentPeerInfoSection]!.append(
+                PeerInfoScreenLabeledValueItem(
+                    id: 9950,
+                    label: "ID",
+                    text: idText,
+                    textColor: .primary,
+                    action: { _, _ in
+                        UIPasteboard.general.string = "\(rawId)"
+                    },
+                    longTapAction: nil,
+                    contextAction: nil,
+                    requestLayout: { animated in
+                        interaction.requestLayout(animated)
+                    }
+                )
+            )
+        }
         if let cachedData = data.cachedData as? CachedUserData {
             if let birthday = cachedData.birthday {
                 let isBirthdayToday = hasBirthdayToday(birthday: birthday)
@@ -653,6 +680,32 @@ func infoItems(
         let ItemEdit = 10
         let ItemPeerPersonalChannel = 11
         let ItemCommunity = 12
+
+        if SafegramConfig.shared.isShowChatId {
+            let channelRawId = "-100\(channel.id.id._internalGetInt64Value())"
+            let dcSuffix: String
+            if let rep = channel.profileImageRepresentations.first, let res = rep.resource as? CloudPeerPhotoSizeMediaResource {
+                dcSuffix = " • DC\(res.datacenterId)"
+            } else {
+                dcSuffix = ""
+            }
+            items[currentPeerInfoSection]!.append(
+                PeerInfoScreenLabeledValueItem(
+                    id: 9951,
+                    label: "ID",
+                    text: "\(channelRawId)\(dcSuffix)",
+                    textColor: .primary,
+                    action: { _, _ in
+                        UIPasteboard.general.string = channelRawId
+                    },
+                    longTapAction: nil,
+                    contextAction: nil,
+                    requestLayout: { animated in
+                        interaction.requestLayout(animated)
+                    }
+                )
+            )
+        }
         
         if let _ = data.threadData {
             let mainUsername: String

@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import SwiftSignalKit
 import Display
 import TelegramCore
+import SafegramCore
 import UniversalMediaPlayer
 import TelegramPresentationData
 import AccountContext
@@ -467,7 +468,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
         // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
         // transcription passes the trial check first (here, or before the device hands a message to the server).
-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !self.serverTranscriptionAllowed() {
+        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !SafegramConfig.shared.isVoiceToTextEnabled && !self.serverTranscriptionAllowed() {
             return
         }
         
@@ -518,7 +519,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             strongSelf.requestUpdateLayout(true)
                         }
                     })
-                } else if context.sharedContext.immediateExperimentalUISettings.localTranscription {
+                } else if context.sharedContext.immediateExperimentalUISettings.localTranscription || SafegramConfig.shared.isVoiceToTextEnabled {
                     let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                     
                     let signal: Signal<LocallyTranscribedAudio?, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: message.id))
@@ -879,7 +880,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         // A secret chat's are transcribed on the device only, and offered only where it can (the guide of
                         // 2026-11-24, §8.3; before, never offered).
                         displayTranscribe = LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) && LocalMessageTranscription.fitsOnDevice(EngineMessage(arguments.message))
-                    } else if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
+                    } else if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost || SafegramConfig.shared.isVoiceToTextEnabled {
                         displayTranscribe = true
                     } else if LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) {
                         // Transcribed on the device: offered without Premium.

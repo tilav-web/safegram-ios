@@ -35,7 +35,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>telegram</string>
+				<string>safegram</string>
 			</array>
 		</dict>
 		<dict>
@@ -82,8 +82,6 @@
 		<string>touch-http</string>
 		<string>yandexbrowser-open-url</string>
 		<string>vimeo</string>
-		<string>vine</string>
-		<string>coub</string>
 		<string>uber</string>
 		<string>citymapper</string>
 		<string>lyft</string>
@@ -123,23 +121,25 @@
 	<key>NSCameraUsageDescription</key>
 	<string>We need this so that you can take and share photos and videos.</string>
 	<key>NSContactsUsageDescription</key>
-	<string>Telegram stores your contacts heavily encrypted in the cloud to let you connect with your friends across all your devices.</string>
+	<string>Safegram stores your contacts heavily encrypted in the cloud to let you connect with your friends across all your devices.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>You can use Face ID to unlock the app.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>When you send your location to your friends, Telegram needs access to show them a map. You also need this to send locations from an Apple Watch.</string>
+	<string>When you send your live location to your friends, Safegram needs access to update them on a map.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>When you send your location to your friends, Telegram needs access to show them a map.</string>
+	<string>When you send your location to your friends, Safegram needs access to show them a map.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>We need this so that you can record and share voice messages and videos with sound.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>When you send your location to your friends, Telegram needs access to show them a map.</string>
+	<string>When you send your location to your friends, Safegram needs access to show them a map.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>We need this so that you can share photos and videos from your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>We need this so that you can share photos and videos from your photo library.</string>
 	<key>NSSiriUsageDescription</key>
 	<string>You can use Siri to send messages.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>We need this to transcribe audio messages on your request.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>INSendMessageIntent</string>
@@ -201,13 +201,13 @@
 				<string>public.data</string>
 			</array>
 			<key>UTTypeDescription</key>
-			<string>Telegram iOS Color Theme File</string>
+			<string>Safegram iOS Color Theme File</string>
 			<key>UTTypeIconFiles</key>
 			<array>
 				<string>BlueIcon@3x.png</string>
 			</array>
 			<key>UTTypeIdentifier</key>
-			<string>org.telegram.Telegram-iOS.theme</string>
+			<string>org.safegram.tilav.theme</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>

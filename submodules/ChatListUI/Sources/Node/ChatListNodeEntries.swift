@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import TelegramCore
+import SafegramCore
 import TelegramPresentationData
 import MergeLists
 import AccountContext
@@ -724,6 +725,9 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
                     foundPeerItems[peerId] = entry
                 }
             }
+            continue loop
+        }
+        if let peerId = peerId, SafegramHiddenChatsManager.shared.isPeerHidden(peerId.toInt64()) {
             continue loop
         }
         if let peerId = peerId, state.pendingRemovalItemIds.contains(ChatListNodeState.ItemId(peerId: peerId, threadId: threadId)) {

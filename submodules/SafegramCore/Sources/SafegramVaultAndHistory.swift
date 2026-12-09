@@ -1,56 +1,202 @@
 import Foundation
 import Security
-import CryptoKit
+import CommonCrypto
 import LocalAuthentication
 
 public struct SafegramEditedVersion: Codable, Equatable {
     public let text: String
     public let editedAtUnix: Int32
+
+    public init(text: String, editedAtUnix: Int32) {
+        self.text = text
+        self.editedAtUnix = editedAtUnix
+    }
+}
+
+public enum SafegramVaultState: Int, Equatable {
+    case locked = 0
+    case unlockedReal = 1
+    case unlockedDecoy = 2
+}
+
+public enum SafegramHiddenNotificationMode: Int, Equatable {
+    case silent = 0
+    case disguised = 1
+    case hiddenPreview = 2
 }
 
 public final class SafegramHiddenChatsManager {
     public static let shared = SafegramHiddenChatsManager()
 
-    private let defaults: UserDefaults
-    private let lock = NSLock()
-    private var unlockedInMemory = false
+    private static let pbkdf2Iterations: UInt32 = 65_536
+    private static let maxFailedAttempts = 5
+    private static let lockoutSeconds: TimeInterval = 30.0
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    private let defaults: UserDefaults
+    private let keychainService: String
+    private let lock = NSLock()
+    private var currentState: SafegramVaultState = .locked
+    private var failedAttempts: Int = 0
+    private var lockoutUntil: Date?
+
+    public init(defaults: UserDefaults? = nil, keychainService: String = "org.safegram.tilav.vault") {
+        if let defaults = defaults {
+            self.defaults = defaults
+        } else if let group = UserDefaults(suiteName: SafegramConfig.appGroupSuiteName) {
+            self.defaults = group
+        } else {
+            self.defaults = .standard
+        }
+        self.keychainService = keychainService
+    }
+
+    public var vaultState: SafegramVaultState {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentState
+    }
+
+    public var isUnlocked: Bool {
+        return vaultState != .locked
+    }
+
+    public var isDecoyModeActive: Bool {
+        return vaultState == .unlockedDecoy
     }
 
     public var isPasscodeConfigured: Bool {
-        guard let hash = defaults.string(forKey: "safegram_vault_hash"), !hash.isEmpty else {
-            return false
-        }
-        return true
+        return loadSecret(account: "real_hash") != nil || !(defaults.string(forKey: "safegram_vault_hash") ?? "").isEmpty
+    }
+
+    public var isDecoyPasscodeConfigured: Bool {
+        return loadSecret(account: "decoy_hash") != nil || !(defaults.string(forKey: "safegram_decoy_hash") ?? "").isEmpty
+    }
+
+    public var notificationMode: SafegramHiddenNotificationMode {
+        get { SafegramHiddenNotificationMode(rawValue: defaults.integer(forKey: "safegram_vault_notify_mode")) ?? .silent }
+        set { defaults.set(newValue.rawValue, forKey: "safegram_vault_notify_mode") }
+    }
+
+    public var disguisedNotificationTitle: String {
+        get { defaults.string(forKey: "safegram_vault_disguised_title") ?? "Safegram" }
+        set { defaults.set(newValue, forKey: "safegram_vault_disguised_title") }
+    }
+
+    public var disguisedNotificationBody: String {
+        get { defaults.string(forKey: "safegram_vault_disguised_body") ?? "Sinxronizatsiya yakunlandi" }
+        set { defaults.set(newValue, forKey: "safegram_vault_disguised_body") }
+    }
+
+    public var isAutoLockOnBackgroundEnabled: Bool {
+        get { defaults.object(forKey: "safegram_vault_autolock") == nil ? true : defaults.bool(forKey: "safegram_vault_autolock") }
+        set { defaults.set(newValue, forKey: "safegram_vault_autolock") }
+    }
+
+    public func remainingLockoutSeconds(now: Date = Date()) -> TimeInterval {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let until = lockoutUntil, until > now else { return 0 }
+        return until.timeIntervalSince(now)
     }
 
     public func setupPasscode(_ passcode: String) {
-        var saltBytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
-        let saltHex = saltBytes.map { String(format: "%02x", $0) }.joined()
-        let digest = Self.computeSaltedHash(passcode: passcode, saltHex: saltHex)
+        let saltHex = Self.generateSaltHex()
+        let digest = Self.computePbkdf2Hash(passcode: passcode, saltHex: saltHex)
+        saveSecret(saltHex, account: "real_salt")
+        saveSecret(digest, account: "real_hash")
         defaults.set(saltHex, forKey: "safegram_vault_salt")
         defaults.set(digest, forKey: "safegram_vault_hash")
         lock.lock()
-        unlockedInMemory = true
+        currentState = .unlockedReal
+        failedAttempts = 0
+        lockoutUntil = nil
         lock.unlock()
     }
 
-    public func verifyPasscode(_ passcode: String) -> Bool {
-        guard let saltHex = defaults.string(forKey: "safegram_vault_salt"),
-              let expected = defaults.string(forKey: "safegram_vault_hash") else {
+    public func setupDecoyPasscode(_ passcode: String) -> Bool {
+        // Decoy passcode must not equal the real passcode
+        if verifyPasscodeInternal(passcode, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
             return false
         }
-        let actual = Self.computeSaltedHash(passcode: passcode, saltHex: saltHex)
-        let ok = (actual == expected)
-        if ok {
-            lock.lock()
-            unlockedInMemory = true
+        let saltHex = Self.generateSaltHex()
+        let digest = Self.computePbkdf2Hash(passcode: passcode, saltHex: saltHex)
+        saveSecret(saltHex, account: "decoy_salt")
+        saveSecret(digest, account: "decoy_hash")
+        defaults.set(saltHex, forKey: "safegram_decoy_salt")
+        defaults.set(digest, forKey: "safegram_decoy_hash")
+        return true
+    }
+
+    public func clearDecoyPasscode() {
+        deleteSecret(account: "decoy_salt")
+        deleteSecret(account: "decoy_hash")
+        defaults.removeObject(forKey: "safegram_decoy_salt")
+        defaults.removeObject(forKey: "safegram_decoy_hash")
+    }
+
+    @discardableResult
+    public func verifyPasscode(_ passcode: String, now: Date = Date()) -> Bool {
+        return evaluatePasscode(passcode, now: now) != .locked
+    }
+
+    public func evaluatePasscode(_ passcode: String, now: Date = Date()) -> SafegramVaultState {
+        lock.lock()
+        if let until = lockoutUntil, until > now {
             lock.unlock()
+            return .locked
         }
-        return ok
+        lock.unlock()
+
+        if verifyPasscodeInternal(passcode, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
+            lock.lock()
+            currentState = .unlockedReal
+            failedAttempts = 0
+            lockoutUntil = nil
+            lock.unlock()
+            return .unlockedReal
+        }
+
+        if isDecoyPasscodeConfigured && verifyPasscodeInternal(passcode, saltAccount: "decoy_salt", hashAccount: "decoy_hash", fallbackSaltKey: "safegram_decoy_salt", fallbackHashKey: "safegram_decoy_hash") {
+            lock.lock()
+            currentState = .unlockedDecoy
+            failedAttempts = 0
+            lockoutUntil = nil
+            lock.unlock()
+            return .unlockedDecoy
+        }
+
+        lock.lock()
+        failedAttempts += 1
+        if failedAttempts >= Self.maxFailedAttempts {
+            lockoutUntil = now.addingTimeInterval(Self.lockoutSeconds)
+            failedAttempts = 0
+        }
+        lock.unlock()
+        return .locked
+    }
+
+    /// Lightweight check used from the ChatList search bar so normal searches do not trigger lockouts.
+    public func checkSearchBarSecretCode(_ text: String, now: Date = Date()) -> SafegramVaultState {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isPasscodeConfigured, trimmed.count >= 4, trimmed.count <= 64 else {
+            return .locked
+        }
+        if remainingLockoutSeconds(now: now) > 0 {
+            return .locked
+        }
+        if verifyPasscodeInternal(trimmed, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
+            lock.lock()
+            currentState = .unlockedReal
+            lock.unlock()
+            return .unlockedReal
+        }
+        if isDecoyPasscodeConfigured && verifyPasscodeInternal(trimmed, saltAccount: "decoy_salt", hashAccount: "decoy_hash", fallbackSaltKey: "safegram_decoy_salt", fallbackHashKey: "safegram_decoy_hash") {
+            lock.lock()
+            currentState = .unlockedDecoy
+            lock.unlock()
+            return .unlockedDecoy
+        }
+        return .locked
     }
 
     public func authenticateWithBiometrics(reason: String, completion: @escaping (Bool) -> Void) {
@@ -63,7 +209,9 @@ public final class SafegramHiddenChatsManager {
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { [weak self] success, _ in
             if success {
                 self?.lock.lock()
-                self?.unlockedInMemory = true
+                self?.currentState = .unlockedReal
+                self?.failedAttempts = 0
+                self?.lockoutUntil = nil
                 self?.lock.unlock()
             }
             DispatchQueue.main.async {
@@ -74,16 +222,26 @@ public final class SafegramHiddenChatsManager {
 
     public func lockVault() {
         lock.lock()
-        unlockedInMemory = false
+        currentState = .locked
         lock.unlock()
     }
 
-    public func setPeerHidden(_ peerId: Int64, hidden: Bool) {
+    public func canHidePeer(peerRawId: Int64, selfRawId: Int64?) -> Bool {
+        if peerRawId == SafegramConfig.safegramServicePeerId || peerRawId == SafegramLinkSecurity.telegramServicePeerId {
+            return false
+        }
+        if let selfRawId = selfRawId, peerRawId == selfRawId {
+            return false
+        }
+        return true
+    }
+
+    public func setPeerHidden(_ peerIdInt64: Int64, hidden: Bool) {
         var set = hiddenPeerIds()
         if hidden {
-            set.insert(peerId)
+            set.insert(peerIdInt64)
         } else {
-            set.remove(peerId)
+            set.remove(peerIdInt64)
         }
         defaults.set(Array(set), forKey: "safegram_hidden_peers")
         DispatchQueue.main.async {
@@ -91,8 +249,15 @@ public final class SafegramHiddenChatsManager {
         }
     }
 
-    public func isPeerHidden(_ peerId: Int64) -> Bool {
-        return hiddenPeerIds().contains(peerId)
+    public func unhideAllPeers() {
+        defaults.set([Int64](), forKey: "safegram_hidden_peers")
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .safegramHiddenChatsUpdated, object: nil)
+        }
+    }
+
+    public func isPeerHidden(_ peerIdInt64: Int64) -> Bool {
+        return hiddenPeerIds().contains(peerIdInt64)
     }
 
     public func hiddenPeerIds() -> Set<Int64> {
@@ -100,30 +265,171 @@ public final class SafegramHiddenChatsManager {
         return Set(arr)
     }
 
-    private static func computeSaltedHash(passcode: String, saltHex: String) -> String {
-        let input = Data("safegram_ios_vault:\(saltHex):\(passcode)".utf8)
-        return SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
+    private func verifyPasscodeInternal(
+        _ passcode: String,
+        saltAccount: String,
+        hashAccount: String,
+        fallbackSaltKey: String,
+        fallbackHashKey: String
+    ) -> Bool {
+        let saltHex = loadSecret(account: saltAccount) ?? defaults.string(forKey: fallbackSaltKey)
+        let expected = loadSecret(account: hashAccount) ?? defaults.string(forKey: fallbackHashKey)
+        guard let salt = saltHex, let exp = expected, !salt.isEmpty, !exp.isEmpty else {
+            return false
+        }
+        let actual = Self.computePbkdf2Hash(passcode: passcode, saltHex: salt)
+        return Self.constantTimeEquals(actual, exp)
+    }
+
+    private static func generateSaltHex() -> String {
+        var saltBytes = [UInt8](repeating: 0, count: 16)
+        _ = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
+        return saltBytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func computePbkdf2Hash(passcode: String, saltHex: String) -> String {
+        let passwordData = Data("safegram_ios_vault:\(passcode)".utf8)
+        let saltData = Data(saltHex.utf8)
+        var derived = [UInt8](repeating: 0, count: 32)
+        let status = derived.withUnsafeMutableBytes { derivedPtr in
+            saltData.withUnsafeBytes { saltPtr in
+                passwordData.withUnsafeBytes { passPtr in
+                    CCKeyDerivationPBKDF(
+                        CCPBKDFAlgorithm(kCCPBKDF2),
+                        passPtr.bindMemory(to: Int8.self).baseAddress,
+                        passwordData.count,
+                        saltPtr.bindMemory(to: UInt8.self).baseAddress,
+                        saltData.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                        pbkdf2Iterations,
+                        derivedPtr.bindMemory(to: UInt8.self).baseAddress,
+                        derived.count
+                    )
+                }
+            }
+        }
+        if status != kCCSuccess {
+            return ""
+        }
+        return derived.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func constantTimeEquals(_ a: String, _ b: String) -> Bool {
+        let aBytes = Array(a.utf8)
+        let bBytes = Array(b.utf8)
+        guard aBytes.count == bBytes.count, !aBytes.isEmpty else { return false }
+        var diff: UInt8 = 0
+        for i in 0 ..< aBytes.count {
+            diff |= aBytes[i] ^ bBytes[i]
+        }
+        return diff == 0
+    }
+
+    private func saveSecret(_ value: String, account: String) {
+        let data = Data(value.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        var addQuery = query
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
+    }
+
+    private func loadSecret(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func deleteSecret(account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }
 
 public final class SafegramHistoryManager {
     public static let shared = SafegramHistoryManager()
 
+    private static let deletedKeysDefaultsKey = "safegram_history_deleted_keys"
+    private static let editHistoryDefaultsKey = "safegram_history_edits_json"
+    private static let maxRevisionsPerMessage = 15
+    private static let maxStoredMessages = 1000
+
+    private let defaults: UserDefaults
     private let lock = NSLock()
     private var deletedKeys: Set<String> = []
+    private var userDeletedKeys: Set<String> = []
     private var editHistoryMap: [String: [SafegramEditedVersion]] = [:]
 
-    public init() {}
+    public init(defaults: UserDefaults? = nil) {
+        if let defaults = defaults {
+            self.defaults = defaults
+        } else if let group = UserDefaults(suiteName: SafegramConfig.appGroupSuiteName) {
+            self.defaults = group
+        } else {
+            self.defaults = .standard
+        }
+        loadPersisted()
+    }
+
+    private func loadPersisted() {
+        if let arr = defaults.stringArray(forKey: Self.deletedKeysDefaultsKey) {
+            deletedKeys = Set(arr)
+        }
+        if let data = defaults.data(forKey: Self.editHistoryDefaultsKey),
+           let decoded = try? JSONDecoder().decode([String: [SafegramEditedVersion]].self, from: data) {
+            editHistoryMap = decoded
+        }
+    }
 
     private static func key(peerId: Int64, messageId: Int32) -> String {
         return "\(peerId)_\(messageId)"
+    }
+
+    public func markUserDeleted(peerId: Int64, messageId: Int32) {
+        lock.lock()
+        userDeletedKeys.insert(Self.key(peerId: peerId, messageId: messageId))
+        lock.unlock()
+    }
+
+    public func isUserDeleted(peerId: Int64, messageId: Int32) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return userDeletedKeys.contains(Self.key(peerId: peerId, messageId: messageId))
+    }
+
+    public func removeUserDeleted(peerId: Int64, messageId: Int32) {
+        lock.lock()
+        userDeletedKeys.remove(Self.key(peerId: peerId, messageId: messageId))
+        lock.unlock()
     }
 
     public func markMessageDeletedLocally(peerId: Int64, messageId: Int32) {
         guard SafegramConfig.shared.isAntiDeleteEnabled else { return }
         lock.lock()
         deletedKeys.insert(Self.key(peerId: peerId, messageId: messageId))
+        if deletedKeys.count > Self.maxStoredMessages {
+            deletedKeys = Set(deletedKeys.prefix(Self.maxStoredMessages))
+        }
+        let snapshot = Array(deletedKeys)
         lock.unlock()
+        defaults.set(snapshot, forKey: Self.deletedKeysDefaultsKey)
     }
 
     public func isMessagePreservedAfterDelete(peerId: Int64, messageId: Int32) -> Bool {
@@ -139,9 +445,16 @@ public final class SafegramHistoryManager {
         var list = editHistoryMap[k] ?? []
         if list.last?.text != previousText {
             list.append(SafegramEditedVersion(text: previousText, editedAtUnix: timestamp))
+            if list.count > Self.maxRevisionsPerMessage {
+                list = Array(list.suffix(Self.maxRevisionsPerMessage))
+            }
             editHistoryMap[k] = list
         }
+        let snapshot = editHistoryMap
         lock.unlock()
+        if let encoded = try? JSONEncoder().encode(snapshot) {
+            defaults.set(encoded, forKey: Self.editHistoryDefaultsKey)
+        }
     }
 
     public func getEditHistory(peerId: Int64, messageId: Int32) -> [SafegramEditedVersion] {

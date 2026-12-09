@@ -10,10 +10,33 @@ import AccountContext
 import ChatMessageItemView
 import ChatMessageItemCommon
 import ChatControllerInteraction
+import SafegramCore
+import SafegramUI
 
 extension ChatControllerImpl {
     func openBankCardContextMenu(number: String, params: ChatControllerInteraction.LongTapParams) -> Void {
         guard let message = params.message, let contentNode = params.contentNode else {
+            return
+        }
+
+        if SafegramConfig.shared.isAntiFakeBankingEnabled,
+           let cardMatch = SafegramBankManager.findCardMatches(in: number).first {
+            let contactPhone: String?
+            if let user = message.peers[message.id.peerId] as? TelegramUser, let phone = user.phone, !phone.isEmpty {
+                contactPhone = phone.hasPrefix("+") ? phone : "+\(phone)"
+            } else {
+                contactPhone = nil
+            }
+            let suspicious = SafegramBankManager.isPaymentRequestSuspicious(in: message.text)
+            presentSafegramPaymentGuard(
+                context: self.context,
+                cardMatch: cardMatch,
+                contactPhone: contactPhone,
+                isSuspicious: suspicious,
+                present: { [weak self] controller in
+                    self?.present(controller, in: .window(.root))
+                }
+            )
             return
         }
                 

@@ -41,6 +41,8 @@ import AdsInfoScreen
 import AdsReportScreen
 import WalletContext
 import WalletSendScreen
+import SafegramCore
+import SafegramUI
  
 private struct MessageContextMenuData {
     let starStatus: Bool?
@@ -1842,6 +1844,45 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        if let message = messages.first, messages.count == 1 {
+            let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+            let editHistory = SafegramHistoryManager.shared.getEditHistory(peerId: message.id.peerId.toInt64(), messageId: message.id.id)
+            if !editHistory.isEmpty {
+                actions.append(.action(ContextMenuActionItem(
+                    text: SafegramConfig.tr(uz: "Tahrirlar tarixi (\(editHistory.count))", ru: "История правок (\(editHistory.count))", en: "Edit History (\(editHistory.count))", lang: lang),
+                    icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
+                    },
+                    action: { _, f in
+                        f(.default)
+                        let vc = makeSafegramEditHistoryController(context: context, currentText: message.text, history: editHistory)
+                        controllerInteraction.presentGlobalOverlayController(vc, nil)
+                    }
+                )))
+            }
+            if let imageMedia = message.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage,
+               let rep = imageMedia.representations.last {
+                actions.append(.action(ContextMenuActionItem(
+                    text: SafegramConfig.tr(uz: "🔍 Safegram Photo Lens / Smart Blur", ru: "🔍 Safegram Photo Lens / Smart Blur", en: "🔍 Safegram Photo Lens / Smart Blur", lang: lang),
+                    icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Search"), color: theme.actionSheet.primaryTextColor)
+                    },
+                    action: { _, f in
+                        f(.default)
+                        let _ = (context.engine.resources.data(resource: EngineMediaResource(rep.resource), attemptSynchronously: true)
+                        |> take(1)
+                        |> deliverOnMainQueue).start(next: { resourceData in
+                            guard resourceData.isComplete, let imgData = resourceData.read() else {
+                                return
+                            }
+                            let lensVc = makeSafegramPhotoLensController(context: context, imageData: imgData)
+                            controllerInteraction.presentGlobalOverlayController(lensVc, nil)
+                        })
+                    }
+                )))
+            }
+        }
+
         if let message = messages.first, let copyLinkKind = chatMessageCopyLinkKind(message: message), let channel = message.peers[message.id.peerId] as? TelegramChannel, !isReplyThreadHead, !isMigrated {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopyLink, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Link"), color: theme.actionSheet.primaryTextColor)

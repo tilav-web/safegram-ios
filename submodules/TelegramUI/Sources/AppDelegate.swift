@@ -43,6 +43,7 @@ import DeviceProximity
 import MediaEditor
 import TelegramUIDeclareEncodables
 import ContextMenuScreen
+import SafegramCore
 import MetalEngine
 import RecaptchaEnterprise
 import NavigationBarNode
@@ -338,6 +339,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let regularDeviceToken = Promise<Data?>(nil)
     
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
+    private var safegramApnsTokenHex: String?
+    private var safegramActiveTelegramId: String?
+    private var safegramActiveUsername: String?
+    private var safegramActiveFirstName: String?
+    private var safegramActiveLastName: String?
+    private var safegramObserversRegistered = false
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
@@ -1728,6 +1735,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         
         self.maybeCheckForUpdates()
+        self.registerSafegramRuntimeObservers()
         
         if #available(iOS 13.0, *) {
             let cleanupTaskId = "\(baseAppBundleId).cleanup"
@@ -2189,6 +2197,22 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActiveValue = false
         self.isActivePromise.set(false)
         self.chatReadHold.didEnterBackground()
+        if SafegramConfig.shared.isAutoLockOnBackgroundEnabled {
+            SafegramHiddenChatsManager.shared.lockVault()
+        }
+        SafegramSyncService.shared.stopPeriodicSync()
+        if let tgId = self.safegramActiveTelegramId, !tgId.isEmpty {
+            SafegramSyncService.shared.sendHeartbeat(
+                telegramId: tgId,
+                isOnline: false,
+                username: self.safegramActiveUsername,
+                firstName: self.safegramActiveFirstName,
+                lastName: self.safegramActiveLastName,
+                deviceModel: UIDevice.current.model,
+                appVersion: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "13.5",
+                apnsToken: self.safegramApnsTokenHex
+            )
+        }
         
         final class TaskIdHolder {
             var taskId: UIBackgroundTaskIdentifier?
@@ -2252,6 +2276,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.resetBadge()
         
         self.maybeCheckForUpdates()
+        self.startSafegramForegroundSync()
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
         
@@ -2277,8 +2302,147 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
+        let tokenHex = hexString(deviceToken)
+        self.safegramApnsTokenHex = tokenHex
+        Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(tokenHex))")
         self.notificationTokenPromise.set(.single(deviceToken))
+    }
+
+    private func registerSafegramRuntimeObservers() {
+        guard !self.safegramObserversRegistered else {
+            return
+        }
+        self.safegramObserversRegistered = true
+
+        NotificationCenter.default.addObserver(forName: .safegramThreatAlertTriggered, object: nil, queue: .main) { [weak self] notification in
+            guard let strongSelf = self, let userInfo = notification.userInfo else {
+                return
+            }
+            let title = (userInfo["title"] as? String) ?? "🛡️ Safegram"
+            let warning = (userInfo["warning"] as? String) ?? ""
+
+            if !warning.isEmpty, SafegramConfig.shared.isThreatAlertEnabled {
+                var presenter: UIViewController? = strongSelf.window?.rootViewController
+                while let presented = presenter?.presentedViewController {
+                    presenter = presented
+                }
+                if let presenter = presenter, !(presenter is UIAlertController) {
+                    let alert = UIAlertController(title: title, message: warning, preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+                    presenter.present(alert, animated: true, completion: nil)
+                }
+            }
+
+            let rawDeleteMode = (userInfo["deleteMode"] as? Int) ?? SafegramThreatDeleteMode.localSanitize.rawValue
+            let deleteMode = SafegramThreatDeleteMode(rawValue: rawDeleteMode) ?? .localSanitize
+            let autoBlock = (userInfo["autoBlock"] as? Bool) ?? false
+
+            guard deleteMode == .serverForMe || deleteMode == .serverRevoke || autoBlock else {
+                return
+            }
+
+            let rawPeerId = userInfo["peerId"] as? Int64
+            let rawMsgNamespace = userInfo["messageNamespace"] as? Int32
+            let rawMsgId = userInfo["messageId"] as? Int32
+            let rawAuthorPeerId = userInfo["authorPeerId"] as? Int64
+
+            let _ = (strongSelf.sharedContextPromise.get()
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+                let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { activeAccounts in
+                    guard let primaryContext = activeAccounts.primary else {
+                        return
+                    }
+                    let account = primaryContext.account
+                    if let pId = rawPeerId, let ns = rawMsgNamespace, let mId = rawMsgId,
+                       (deleteMode == .serverForMe || deleteMode == .serverRevoke) {
+                        let messageId = MessageId(peerId: PeerId(pId), namespace: ns, id: mId)
+                        let deletionType: InteractiveMessagesDeletionType = (deleteMode == .serverRevoke) ? .forEveryone : .forLocalPeer
+                        let _ = account.engine.messages.deleteMessagesInteractively(messageIds: [messageId], type: deletionType).start()
+                    }
+                    if autoBlock, let authorRaw = rawAuthorPeerId {
+                        let authorPeerId = PeerId(authorRaw)
+                        if authorPeerId != account.peerId {
+                            let _ = account.engine.privacy.requestUpdatePeerIsBlocked(peerId: authorPeerId, isBlocked: true).start()
+                        }
+                    }
+                })
+            })
+        }
+
+        NotificationCenter.default.addObserver(forName: .safegramServiceMessagesReceived, object: nil, queue: .main) { [weak self] _ in
+            guard let strongSelf = self else {
+                return
+            }
+            let pending = SafegramSyncService.shared.drainPendingServiceMessages()
+            let profile = SafegramSyncService.shared.getServiceProfile()
+            guard !pending.isEmpty || profile != nil else {
+                return
+            }
+            let _ = (strongSelf.sharedContextPromise.get()
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { sharedApplicationContext in
+                let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { activeAccounts in
+                    for (_, context, _) in activeAccounts.accounts {
+                        let _ = safegramInjectServiceMessages(account: context.account, profile: profile, messages: pending).start()
+                    }
+                })
+            })
+        }
+    }
+
+    private func startSafegramForegroundSync() {
+        SafegramSyncService.shared.syncAllPublicResources()
+        let _ = (self.sharedContextPromise.get()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] sharedApplicationContext in
+            guard let strongSelf = self else { return }
+            let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { [weak strongSelf] activeAccounts in
+                guard let strongSelf = strongSelf, let primary = activeAccounts.primary else {
+                    return
+                }
+                let account = primary.account
+                let tgId = String(account.peerId.id._internalGetInt64Value())
+                strongSelf.safegramActiveTelegramId = tgId
+                let _ = (account.postbox.transaction { transaction -> (String?, String?, String?) in
+                    if let user = transaction.getPeer(account.peerId) as? TelegramUser {
+                        return (user.username, user.firstName, user.lastName)
+                    }
+                    return (nil, nil, nil)
+                } |> deliverOnMainQueue).start(next: { [weak strongSelf] username, firstName, lastName in
+                    guard let strongSelf = strongSelf else { return }
+                    strongSelf.safegramActiveUsername = username
+                    strongSelf.safegramActiveFirstName = firstName
+                    strongSelf.safegramActiveLastName = lastName
+
+                    let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "13.5"
+                    let deviceModel = UIDevice.current.model
+                    SafegramSyncService.shared.startPeriodicSync(
+                        telegramIdProvider: { [weak strongSelf] in
+                            return strongSelf?.safegramActiveTelegramId
+                        },
+                        userMetaProvider: { [weak strongSelf] in
+                            guard let s = strongSelf else { return nil }
+                            return (
+                                username: s.safegramActiveUsername,
+                                firstName: s.safegramActiveFirstName,
+                                lastName: s.safegramActiveLastName,
+                                deviceModel: deviceModel,
+                                appVersion: appVersion,
+                                apnsToken: s.safegramApnsTokenHex,
+                                fcmToken: nil
+                            )
+                        }
+                    )
+                })
+            })
+        })
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {

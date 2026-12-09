@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import TelegramCore
 import Emoji
+import SafegramCore
 
 private let whitelistedHosts: Set<String> = Set([
     "telegram.org",
@@ -383,7 +384,29 @@ public func generateTextEntities(_ text: String, enabledTypes: EnabledEntityType
         commitEntity(utf16, type, range, enabledTypes, &entities)
     }
     
+    appendSafegramBankCardEntities(text: text, entities: &entities)
     return entities
+}
+
+private func appendSafegramBankCardEntities(text: String, entities: inout [MessageTextEntity]) {
+    guard SafegramConfig.shared.isAntiFakeBankingEnabled else { return }
+    let matches = SafegramBankManager.findCardMatches(in: text)
+    guard !matches.isEmpty else { return }
+    for match in matches {
+        let lower = match.range.location
+        let upper = match.range.location + match.range.length
+        let candidateRange = lower ..< upper
+        let overlapsNonPhone = entities.contains { existing in
+            existing.type != .PhoneNumber && existing.range.overlaps(candidateRange)
+        }
+        if overlapsNonPhone {
+            continue
+        }
+        entities.removeAll { existing in
+            existing.type == .PhoneNumber && existing.range.overlaps(candidateRange)
+        }
+        entities.append(MessageTextEntity(range: candidateRange, type: .BankCard))
+    }
 }
 
 public func addLocallyGeneratedEntities(_ text: String, enabledTypes: EnabledEntityTypes, entities: [MessageTextEntity], mediaDuration: Double? = nil) -> [MessageTextEntity]? {
@@ -426,6 +449,9 @@ public func addLocallyGeneratedEntities(_ text: String, enabledTypes: EnabledEnt
                     }
                 }
             })
+        }
+        if hasDigits {
+            appendSafegramBankCardEntities(text: text, entities: &resultEntities)
         }
         if hasColons && detectTimecodes {
             let utf16 = text.utf16

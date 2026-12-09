@@ -232,6 +232,32 @@ public final class SafegramPhotoShield {
         }
     }
 
+    /// Synchronous on-device Vision OCR check used to block outgoing screenshots containing an active `777000` login OTP.
+    public func containsActiveOtpSync(imageData: Data, now: Date = Date()) -> Bool {
+        guard !SafegramLinkSecurity.shared.activeOtpCodes(now: now).isEmpty else {
+            return false
+        }
+        var foundOtp = false
+        let request = VNRecognizeTextRequest { req, _ in
+            let observations = (req.results as? [VNRecognizedTextObservation]) ?? []
+            let joined = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+            if SafegramLinkSecurity.shared.matchesActiveOtp(in: joined, now: now) {
+                foundOtp = true
+            }
+        }
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.recognitionLanguages = ["en-US", "ru-RU"]
+
+        let handler = VNImageRequestHandler(data: imageData, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return false
+        }
+        return foundOtp
+    }
+
     // MARK: - EXIF / GPS Location Inspector & Privacy Stripper (`ImageIO`)
 
     public static func inspectExifLocation(from imageData: Data) -> SafegramPhotoExifLocation? {
@@ -256,5 +282,114 @@ public final class SafegramPhotoShield {
             cameraModel: tiff?[kCGImagePropertyTIFFModel] as? String,
             dateTimeOriginal: exif?[kCGImagePropertyExifDateTimeOriginal] as? String
         )
+    }
+
+    /// Strips GPS, EXIF, and TIFF metadata from an image using `ImageIO`, returning a clean JPEG.
+    public static func stripExifMetadata(from imageData: Data, compressionQuality: CGFloat = 0.9) -> Data? {
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let outData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(outData, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: compressionQuality,
+            kCGImagePropertyGPSDictionary: kCFNull as Any,
+            kCGImagePropertyExifDictionary: kCFNull as Any,
+            kCGImagePropertyTIFFDictionary: kCFNull as Any
+        ]
+        CGImageDestinationAddImage(dest, cgImage, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else {
+            return nil
+        }
+        return outData as Data
+    }
+
+    /// Bakes irreversible block-mosaic pixelation directly onto detected sensitive PII regions and strips EXIF GPS.
+    public static func applyIrreversibleSmartBlur(
+        to imageData: Data,
+        regions: [SafegramSensitiveRegion],
+        compressionQuality: CGFloat = 0.9
+    ) -> Data? {
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        #if canImport(CoreImage)
+        let ciContext = CIContext(options: nil)
+        let baseCI = CIImage(cgImage: cgImage)
+        let pixelScale = max(12.0, Double(min(width, height)) / 40.0)
+        let pixellatedFull: CGImage?
+        if let filter = CIFilter(name: "CIPixellate") {
+            filter.setValue(baseCI, forKey: kCIInputImageKey)
+            filter.setValue(pixelScale, forKey: kCIInputScaleKey)
+            if let outCI = filter.outputImage {
+                pixellatedFull = ciContext.createCGImage(outCI, from: baseCI.extent)
+            } else {
+                pixellatedFull = nil
+            }
+        } else {
+            pixellatedFull = nil
+        }
+        #else
+        let pixellatedFull: CGImage? = nil
+        #endif
+
+        for region in regions {
+            let norm = region.normalizedBoundingBox
+            // Vision origin is bottom-left, matching CGContext origin (bottom-left)
+            let rect = CGRect(
+                x: max(0, floor(norm.minX * CGFloat(width)) - 4),
+                y: max(0, floor(norm.minY * CGFloat(height)) - 4),
+                width: min(CGFloat(width), ceil(norm.width * CGFloat(width)) + 8),
+                height: min(CGFloat(height), ceil(norm.height * CGFloat(height)) + 8)
+            )
+            if let pix = pixellatedFull {
+                ctx.saveGState()
+                ctx.clip(to: rect)
+                ctx.draw(pix, in: CGRect(x: 0, y: 0, width: width, height: height))
+                ctx.restoreGState()
+            } else {
+                ctx.setFillColor(UIColor_blackCGColorFallback)
+                ctx.fill(rect)
+            }
+        }
+
+        guard let baked = ctx.makeImage() else { return nil }
+        let outData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(outData, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: compressionQuality
+        ]
+        CGImageDestinationAddImage(dest, baked, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return outData as Data
+    }
+
+    private static var UIColor_blackCGColorFallback: CGColor {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        return CGColor(colorSpace: cs, components: [0.08, 0.10, 0.14, 1.0])!
     }
 }

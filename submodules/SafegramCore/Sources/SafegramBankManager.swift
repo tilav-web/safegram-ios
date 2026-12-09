@@ -102,7 +102,23 @@ public final class SafegramBankManager {
         SafegramBankApp(name: "Xalq Banki", urlSchemeCheck: "xalqbank://", p2pUrlTemplate: "xalqbank://p2p?card={card}", order: 12)
     ]
 
+    private let lock = NSLock()
+    private var syncedBankApps: [SafegramBankApp] = []
+
     public init() {}
+
+    public func applyRemoteBankApps(_ apps: [SafegramBankApp]) {
+        lock.lock()
+        syncedBankApps = apps.sorted { $0.order < $1.order }
+        lock.unlock()
+    }
+
+    public func currentBankApps() -> [SafegramBankApp] {
+        lock.lock()
+        let apps = syncedBankApps
+        lock.unlock()
+        return apps.isEmpty ? Self.defaultIosBankApps : apps
+    }
 
     public static func cleanDigits(_ raw: String) -> String {
         return String(raw.filter { $0.isNumber })
@@ -186,6 +202,21 @@ public final class SafegramBankManager {
         return SafegramConfig.tr(uz: "\(sys) Banki", ru: "Банк \(sys)", en: "\(sys) Bank", lang: lang)
     }
 
+    private static let coercionKeywords: [String] = [
+        "shoshilinch", "шошилинч", "срочно", "tezda", "тезда",
+        "kasalxona", "касалхона", "больниц", "operatsiya", "операци",
+        "avariya", "авария", "дтп", "qarz", "қарз", "одолжи", "в долг",
+        "ertaga qaytaraman", "эртага қайтараман", "завтра верну",
+        "hech kimga aytma", "никому не говори", "yutuq", "выигрыш", "urgent", "emergency"
+    ]
+
+    public static func isPaymentRequestSuspicious(in text: String) -> Bool {
+        let lower = text.lowercased()
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "’", with: "'")
+        return coercionKeywords.contains { lower.contains($0) }
+    }
+
     public static func findCardMatches(in text: String) -> [SafegramCardMatch] {
         guard !text.isEmpty else { return [] }
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
@@ -212,14 +243,15 @@ public final class SafegramBankManager {
     /// falling back to universal HTTPS P2P links (Click Up / Paynet) when none are detected.
     @MainActor
     public static func availableBankAppsOnDevice() -> [SafegramBankApp] {
+        let candidates = SafegramBankManager.shared.currentBankApps()
         var installed: [SafegramBankApp] = []
-        for app in defaultIosBankApps {
+        for app in candidates {
             if let checkUrl = URL(string: app.urlSchemeCheck), UIApplication.shared.canOpenURL(checkUrl) {
                 installed.append(app)
             }
         }
         if installed.isEmpty {
-            return Array(defaultIosBankApps.prefix(3))
+            return Array(candidates.prefix(3))
         }
         return installed
     }

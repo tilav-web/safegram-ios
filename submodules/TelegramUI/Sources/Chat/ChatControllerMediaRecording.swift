@@ -21,6 +21,7 @@ import UrlEscaping
 import ContextUI
 import AlertUI
 import PresentationDataUtils
+import SafegramCore
 import UndoUI
 import TelegramCallsUI
 import TelegramNotices
@@ -284,6 +285,9 @@ extension ChatControllerImpl {
         if let _ = self.presentationInterfaceState.sendPaidMessageStars, case .send = action {
             updatedAction = .preview
             sendImmediately = true
+        }
+        if SafegramConfig.shared.isConfirmVoiceVideoEnabled, !sendImmediately, case .send = updatedAction {
+            updatedAction = .preview
         }
         
         if let audioRecorderValue = self.audioRecorderValue {

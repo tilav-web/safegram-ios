@@ -779,17 +779,79 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
         switch msg {
         case let .message(text, _, _, mediaReference, _, _, _, _, _, _):
             if SafegramLinkSecurity.shared.shouldBlockOutgoingTextForOtpLeak(outgoingText: text, targetPeerId: targetRawId, savedMessagesPeerId: selfRawId) {
+                let alertText = SafegramConfig.tr(
+                    uz: "Telegram kirish kodi (777000) begona chatga yuborilishining oldi olindi! Kodni so'ragan har qanday shaxs yoki bot — firibgar.",
+                    ru: "Отправка кода входа Telegram (777000) заблокирована! Любой, кто просит код — мошенник.",
+                    en: "Outgoing Telegram login code (777000) blocked! Anyone asking for your code is a scammer."
+                )
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
+                        "title": SafegramConfig.tr(uz: "🛡️ Safegram OTP Qalqoni", ru: "🛡️ Защита кодов Safegram", en: "🛡️ Safegram OTP Shield"),
+                        "warning": alertText
+                    ])
+                }
                 return false
             }
-            if let fileMedia = mediaReference?.media as? TelegramMediaFile {
-                let verdict = SafegramFileShield.shared.inspectFile(fileName: fileMedia.fileName, mimeType: fileMedia.mimeType)
-                if verdict.isHazardous && verdict.blockForwardToOthers && peerId != account.peerId {
+            if let fileMedia = mediaReference?.media as? TelegramMediaFile, peerId != account.peerId {
+                var prefix: Data?
+                var shaHex: String?
+                if let path = account.postbox.mediaBox.completedResourcePath(fileMedia.resource),
+                   let mapped = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+                    prefix = mapped.prefix(16384)
+                    if mapped.count <= 25 * 1024 * 1024 {
+                        shaHex = SafegramFileShield.sha256Hex(of: mapped)
+                    }
+                }
+                let verdict = SafegramFileShield.shared.inspectFile(
+                    fileName: fileMedia.fileName,
+                    mimeType: fileMedia.mimeType,
+                    fileDataPrefix: prefix,
+                    fullFileHashHex: shaHex
+                )
+                if verdict.isHazardous && verdict.blockForwardToOthers {
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
+                            "title": SafegramConfig.tr(uz: "🛡️ Safegram Fayl Qalqoni", ru: "🛡️ Защита файлов Safegram", en: "🛡️ Safegram File Shield"),
+                            "warning": verdict.localizedWarning
+                        ])
+                    }
+                    return false
+                }
+            } else if let imageMedia = mediaReference?.media as? TelegramMediaImage,
+                      peerId != account.peerId,
+                      !SafegramLinkSecurity.shared.activeOtpCodes().isEmpty {
+                if let rep = imageMedia.representations.last,
+                   let path = account.postbox.mediaBox.completedResourcePath(rep.resource),
+                   let imgData = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+                   SafegramPhotoShield.shared.containsActiveOtpSync(imageData: imgData) {
+                    let alertText = SafegramConfig.tr(
+                        uz: "Rasmda faol Telegram kirish kodi (777000) aniqlandi! Skrinshotni yuborish bloklandi — akkauntingiz himoyalandi.",
+                        ru: "На фото обнаружен активный код входа Telegram (777000)! Отправка скриншота заблокирована.",
+                        en: "Active Telegram login code (777000) detected in screenshot! Sending blocked to protect your account."
+                    )
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
+                            "title": SafegramConfig.tr(uz: "🛡️ Safegram Skrinshot Qalqoni", ru: "🛡️ Защита скриншотов Safegram", en: "🛡️ Safegram Screenshot Shield"),
+                            "warning": alertText
+                        ])
+                    }
                     return false
                 }
             }
             return true
         case let .forward(source, _, _, _, _):
             if source.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId && peerId != account.peerId {
+                let alertText = SafegramConfig.tr(
+                    uz: "Telegram servis xabarlarini (777000) boshqalarga uzatish bloklangan!",
+                    ru: "Пересылка сервисных сообщений Telegram (777000) заблокирована!",
+                    en: "Forwarding Telegram service messages (777000) is blocked!"
+                )
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
+                        "title": SafegramConfig.tr(uz: "🛡️ Safegram OTP Qalqoni", ru: "🛡️ Защита кодов Safegram", en: "🛡️ Safegram OTP Shield"),
+                        "warning": alertText
+                    ])
+                }
                 return false
             }
             return true
@@ -814,6 +876,12 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
     return signal
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
+            if SafegramConfig.shared.isHideRead && SafegramConfig.shared.isAutoMarkReadOnReplyEnabled && !scheduledBatch {
+                if let topIndex = transaction.getTopPeerMessageIndex(peerId: peerId) {
+                    SafegramConfig.shared.markPeerForceReadOnce(peerId.toInt64())
+                    _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: account.stateManager, index: topIndex)
+                }
+            }
             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)
             var ephemeralMessageIds: [MessageId] = []
             var normalMessages: [(Bool, EnqueueMessage)] = []

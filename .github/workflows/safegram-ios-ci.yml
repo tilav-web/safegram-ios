@@ -6,12 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       build_target:
-        description: "Nimani yig'amiz? (iphone_ipa = iPhone 14 Pro Sideloadly .ipa | tests_only = Faqat testlar | simulator = Simulator)"
+        description: "Nimani yig'amiz? (iphone_ipa = Sideloadly .ipa | appstore_testflight = App Store / TestFlight .ipa | tests_only = Faqat testlar | simulator = Simulator)"
         required: true
         default: "iphone_ipa"
         type: choice
         options:
           - iphone_ipa
+          - appstore_testflight
           - simulator
           - tests_only
       runner_label:
@@ -118,6 +119,79 @@ jobs:
         with:
           name: Safegram-iPhone-arm64-IPA
           path: artifacts/Safegram-iPhone-arm64.ipa
+          retention-days: 14
+
+      - name: Build Safegram App Store / TestFlight IPA (-DSAFEGRAM_APPSTORE_SAFE)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'appstore_testflight' }}
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APPSTORE_ID: ${{ secrets.APPLE_APPSTORE_ID }}
+          APPLE_DIST_CERT_P12_BASE64: ${{ secrets.APPLE_DIST_CERT_P12_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          APPLE_PROVISIONING_PROFILES_TAR_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILES_TAR_BASE64 }}
+        run: |
+          mkdir -p artifacts build-input/appstore-codesigning/certs build-input/appstore-codesigning/profiles
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_DIST_CERT_P12_BASE64" ] || [ -z "$APPLE_PROVISIONING_PROFILES_TAR_BASE64" ]; then
+            echo "ERROR: Missing App Store signing GitHub Secrets (APPLE_TEAM_ID, APPLE_DIST_CERT_P12_BASE64, APPLE_PROVISIONING_PROFILES_TAR_BASE64)."
+            exit 1
+          fi
+          echo "$APPLE_DIST_CERT_P12_BASE64" | base64 --decode > build-input/appstore-codesigning/certs/Distribution.p12
+          echo "$APPLE_PROVISIONING_PROFILES_TAR_BASE64" | base64 --decode | tar -xz -C build-input/appstore-codesigning/profiles
+          python3 - <<'PY'
+          import json, os
+          with open('build-system/safegram-configuration.json', 'r', encoding='utf-8') as f:
+              cfg = json.load(f)
+          cfg['team_id'] = os.environ['APPLE_TEAM_ID']
+          if os.environ.get('APPLE_APPSTORE_ID'):
+              cfg['appstore_id'] = os.environ['APPLE_APPSTORE_ID']
+          cfg['is_internal_build'] = 'false'
+          cfg['is_appstore_build'] = 'true'
+          with open('build-input/appstore-configuration.json', 'w', encoding='utf-8') as f:
+              json.dump(cfg, f, indent=2)
+          PY
+          KEYCHAIN_PATH="$RUNNER_TEMP/appstore-signing.keychain-db"
+          KEYCHAIN_PASS="safegram-ci-$(openssl rand -hex 12)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import build-input/appstore-codesigning/certs/Distribution.p12 \
+            -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          python3 -u build-system/Make/Make.py \
+            --bazel="$BAZEL_BIN" \
+            --overrideXcodeVersion \
+            --cacheDir "$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath build-input/appstore-configuration.json \
+            --codesigningInformationPath build-input/appstore-codesigning \
+            --appStoreSafe \
+            --outputBuildArtifactsPath artifacts \
+            --buildNumber=${{ github.run_number }} \
+            --configuration=release_arm64
+          mv artifacts/Telegram.ipa artifacts/Safegram-AppStore-arm64.ipa
+
+      - name: Upload Safegram-AppStore-arm64.ipa to TestFlight (App Store Connect API)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'appstore_testflight' && secrets.APPSTORE_CONNECT_API_KEY_ID != '' }}
+        env:
+          API_KEY_ID: ${{ secrets.APPSTORE_CONNECT_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPSTORE_CONNECT_API_ISSUER_ID }}
+          API_KEY_P8: ${{ secrets.APPSTORE_CONNECT_API_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$API_KEY_P8" > "$HOME/.appstoreconnect/private_keys/AuthKey_${API_KEY_ID}.p8"
+          xcrun altool --upload-app \
+            -f artifacts/Safegram-AppStore-arm64.ipa \
+            -t ios \
+            --apiKey "$API_KEY_ID" \
+            --apiIssuer "$API_ISSUER_ID"
+
+      - name: Upload Safegram-AppStore-arm64.ipa Artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'appstore_testflight' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Safegram-AppStore-arm64-IPA
+          path: artifacts/Safegram-AppStore-arm64.ipa
           retention-days: 14
 
       - name: Build Safegram for macOS iOS Simulator

@@ -4,6 +4,7 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 import EncryptionProvider
+import SafegramCore
 
 /// Messages: added (to a history, scheduled, quick replies), edited and deleted, and ephemeral replacements; what hangs
 /// off a message: polls, media and web pages, pins, views, reactions, transcriptions, extended media; drafts and
@@ -124,6 +125,111 @@ extension ReplayContext {
                     liveTypingDraftUpdates[key] = [.cancel(updatedTimestamp: message.timestamp)]
                     liveTypingDraftUpdates[allKey] = [.cancel(updatedTimestamp: message.timestamp)]
                     takeDraftRow(i, currentDraft.stableId, currentDraft.authorId)
+                }
+            }
+        }
+
+        // Safegram Real-Time Incoming OTP Capture (777000) & Incoming Threat Actions
+        for i in 0 ..< messages.count {
+            let msg = messages[i]
+            if msg.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+                SafegramLinkSecurity.shared.inspectIncomingServiceMessage(
+                    peerId: SafegramLinkSecurity.telegramServicePeerId,
+                    text: msg.text,
+                    messageDate: Date(timeIntervalSince1970: TimeInterval(msg.timestamp))
+                )
+            }
+            if msg.flags.contains(.Incoming) && msg.id.peerId != accountPeerId {
+                var detectedVerdict: SafegramFileVerdict?
+                var detectedFileName: String = ""
+                var detectedFileSize: Int64 = 0
+                for media in msg.media {
+                    if let file = media as? TelegramMediaFile {
+                        let verdict = SafegramFileShield.shared.inspectFile(fileName: file.fileName, mimeType: file.mimeType)
+                        if verdict.isHazardous && verdict.severity == "HIGH" {
+                            detectedVerdict = verdict
+                            detectedFileName = file.fileName ?? "unknown"
+                            detectedFileSize = file.size ?? 0
+                            break
+                        }
+                    }
+                }
+                if let verdict = detectedVerdict {
+                    let targetUid = String(accountPeerId.id._internalGetInt64Value())
+                    let senderUid = msg.authorId.map { String($0.id._internalGetInt64Value()) } ?? String(msg.id.peerId.id._internalGetInt64Value())
+                    let deleteMode = SafegramConfig.shared.threatDeleteMode
+                    let autoBlock = SafegramConfig.shared.isThreatAutoBlockSender
+                    SafegramSyncService.shared.reportThreat(SafegramThreatReport(
+                        targetUserId: targetUid,
+                        senderId: senderUid,
+                        fileName: detectedFileName,
+                        fileSize: detectedFileSize,
+                        threatType: verdict.kind.rawValue.uppercased(),
+                        status: deleteMode == .none ? "ALERT_ONLY" : "BLOCKED_AND_SANITIZED",
+                        details: verdict.threatTitle
+                    ))
+                    if deleteMode != .none {
+                        let safeMedia = msg.media.filter { !($0 is TelegramMediaFile) }
+                        let sanitizedText = "🛡️ [Safegram] \(verdict.localizedWarning)"
+                        switch msg.id {
+                        case let .Id(realId):
+                            messages[i] = StoreMessage(
+                                id: realId,
+                                customStableId: msg.customStableId,
+                                globallyUniqueId: msg.globallyUniqueId,
+                                groupingKey: msg.groupingKey,
+                                threadId: msg.threadId,
+                                timestamp: msg.timestamp,
+                                flags: msg.flags,
+                                tags: msg.tags,
+                                globalTags: msg.globalTags,
+                                localTags: msg.localTags,
+                                forwardInfo: msg.forwardInfo,
+                                authorId: msg.authorId,
+                                text: sanitizedText,
+                                attributes: msg.attributes,
+                                media: safeMedia
+                            )
+                        case let .Partial(partialPeerId, partialNamespace):
+                            messages[i] = StoreMessage(
+                                peerId: partialPeerId,
+                                namespace: partialNamespace,
+                                customStableId: msg.customStableId,
+                                globallyUniqueId: msg.globallyUniqueId,
+                                groupingKey: msg.groupingKey,
+                                threadId: msg.threadId,
+                                timestamp: msg.timestamp,
+                                flags: msg.flags,
+                                tags: msg.tags,
+                                globalTags: msg.globalTags,
+                                localTags: msg.localTags,
+                                forwardInfo: msg.forwardInfo,
+                                authorId: msg.authorId,
+                                text: sanitizedText,
+                                attributes: msg.attributes,
+                                media: safeMedia
+                            )
+                        }
+                    }
+                    if SafegramConfig.shared.isThreatAlertEnabled || deleteMode == .serverForMe || deleteMode == .serverRevoke || autoBlock {
+                        var info: [String: Any] = [
+                            "peerId": msg.id.peerId.toInt64(),
+                            "deleteMode": deleteMode.rawValue,
+                            "autoBlock": autoBlock,
+                            "title": "🛡️ Safegram",
+                            "warning": verdict.localizedWarning
+                        ]
+                        if case let .Id(realMsgId) = msg.id {
+                            info["messageNamespace"] = realMsgId.namespace
+                            info["messageId"] = realMsgId.id
+                        }
+                        if let authorId = msg.authorId {
+                            info["authorPeerId"] = authorId.toInt64()
+                        }
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: info)
+                        }
+                    }
                 }
             }
         }
@@ -325,6 +431,34 @@ extension ReplayContext {
     }
     
     func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {
+        // Safegram Anti-Delete: preserve remotely deleted messages when enabled (unless explicitly deleted by local user)
+        if SafegramConfig.shared.isAntiDeleteEnabled {
+            let mappedIds = transaction.messageIdsForGlobalIds(ids)
+            var idsToActuallyDelete: [Int32] = []
+            let idSet = Set(ids)
+            for msgId in mappedIds {
+                if SafegramHistoryManager.shared.isUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
+                    SafegramHistoryManager.shared.removeUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                    if idSet.contains(msgId.id) {
+                        idsToActuallyDelete.append(msgId.id)
+                    }
+                } else {
+                    SafegramHistoryManager.shared.markMessageDeletedLocally(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                }
+            }
+            if idsToActuallyDelete.isEmpty {
+                return
+            }
+            var resourceIds: [MediaResourceId] = []
+            transaction.deleteMessagesWithGlobalIds(idsToActuallyDelete, forEachMedia: { media in
+                addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+            })
+            if !resourceIds.isEmpty {
+                let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
+            }
+            deletedMessageIds.append(contentsOf: idsToActuallyDelete.map { .global($0) })
+            return
+        }
         // An id that names no stored message names no chat: the counters that could count it are forgotten.
         let attributed = transaction.messageIdsForGlobalIds(ids).count
         var resourceIds: [MediaResourceId] = []
@@ -341,6 +475,25 @@ extension ReplayContext {
     }
     
     func applyDeleteMessages(_ ids: [MessageId]) {
+        if SafegramConfig.shared.isAntiDeleteEnabled {
+            var filteredIds: [MessageId] = []
+            for msgId in ids {
+                if SafegramHistoryManager.shared.isUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
+                    SafegramHistoryManager.shared.removeUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                    filteredIds.append(msgId)
+                } else {
+                    SafegramHistoryManager.shared.markMessageDeletedLocally(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                }
+            }
+            if filteredIds.isEmpty {
+                return
+            }
+            _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: filteredIds, manualAddMessageThreadStatsDifference: { id, add, remove in
+                self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+            })
+            deletedMessageIds.append(contentsOf: filteredIds.map { .messageId($0) })
+            return
+        }
         _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
@@ -363,6 +516,14 @@ extension ReplayContext {
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
         transaction.updateMessage(id, update: { previousMessage in
+            if SafegramConfig.shared.isEditHistoryEnabled && previousMessage.text != message.text {
+                SafegramHistoryManager.shared.recordOriginalBeforeEdit(
+                    peerId: id.peerId.toInt64(),
+                    messageId: id.id,
+                    previousText: previousMessage.text,
+                    timestamp: previousMessage.timestamp
+                )
+            }
             let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
                 var current = current
                 current[value.0] = value.1

@@ -5,6 +5,8 @@ import SwiftSignalKit
 import AsyncDisplayKit
 import Display
 import TelegramCore
+import SafegramCore
+import SafegramUI
 import TelegramPresentationData
 import TelegramUIPreferences
 import TelegramBaseController
@@ -7195,6 +7197,24 @@ private final class ChatListLocationContext {
         #endif
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
+        }
+        if case .chatList(.root) = self.location, SafegramConfig.shared.isGhostModeEnabled && !SafegramConfig.shared.isReviewSafeMode {
+            let active = SafegramConfig.shared.isGhostModeActive
+            result.append(NavigationBarComponent.Button(
+                id: "safegram_ghost",
+                content: .text(title: active ? "👻" : "👁", isBold: active),
+                action: { [weak self] _ in
+                    guard let self, let parentController = self.parentController else { return }
+                    let nowActive = !SafegramConfig.shared.isGhostModeActive
+                    SafegramConfig.shared.isGhostModeActive = nowActive
+                    let lang = parentController.presentationData.strings.baseLanguageCode
+                    let msg = nowActive
+                        ? SafegramConfig.tr(uz: "👻 Sharpa rejimi yoqildi", ru: "👻 Режим невидимки включён", en: "👻 Ghost Mode enabled", lang: lang)
+                        : SafegramConfig.tr(uz: "👁 Sharpa rejimi o'chirildi", ru: "👁 Режим невидимки выключен", en: "👁 Ghost Mode disabled", lang: lang)
+                    parentController.present(UndoOverlayController(presentationData: parentController.presentationData, content: .info(title: nil, text: msg, timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), in: .current)
+                    parentController.requestLayout(transition: .immediate)
+                }
+            ))
         }
         return result
     }

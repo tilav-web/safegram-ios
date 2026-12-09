@@ -4,6 +4,8 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import TelegramCore
+import SafegramCore
+import SafegramUI
 import TelegramPresentationData
 import TelegramUIPreferences
 import MergeLists
@@ -732,6 +734,27 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
     }
     
     override public func searchTextUpdated(text: String) {
+        let vaultState = SafegramHiddenChatsManager.shared.checkSearchBarSecretCode(text)
+        if vaultState != .locked {
+            self.searchQuery.set(.single(nil))
+            self.searchQueryValue = nil
+            let vaultController = makeSafegramHiddenVaultController(
+                context: self.context,
+                vaultState: vaultState,
+                openPeer: { [weak self] peerId in
+                    guard let self else { return }
+                    let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+                    |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
+                        if let self, let peer {
+                            self.openPeer(peer, nil, nil, false)
+                        }
+                    })
+                }
+            )
+            self.present(vaultController, nil)
+            return
+        }
+
         let searchQuery: String? = !text.isEmpty ? text : nil
 
         if !text.hasPrefix("#") && self.paneContainerNode.currentPaneKey == .publicPosts {

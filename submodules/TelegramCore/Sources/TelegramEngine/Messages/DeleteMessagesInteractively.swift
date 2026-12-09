@@ -3,6 +3,7 @@ import Postbox
 import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
+import SafegramCore
 
 private enum EphemeralDeleteMessageRequest {
     case message(peer: Api.InputPeer, receiverId: Api.InputUser, id: Int32)
@@ -37,6 +38,9 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
             }
         }
 
+        for messageId in messageIds {
+            SafegramHistoryManager.shared.markUserDeleted(peerId: messageId.peerId.toInt64(), messageId: messageId.id)
+        }
         deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true)
         return ephemeralRequests
     }
