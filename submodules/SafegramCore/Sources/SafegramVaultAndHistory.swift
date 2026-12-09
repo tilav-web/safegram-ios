@@ -34,12 +34,23 @@ public final class SafegramHiddenChatsManager {
 
     private let defaults: UserDefaults
     private let keychainService: String
+    private let useKeychain: Bool
     private let lock = NSLock()
     private var currentState: SafegramVaultState = .locked
     private var failedAttempts: Int = 0
     private var lockoutUntil: Date?
 
-    public init(defaults: UserDefaults? = nil, keychainService: String = "org.safegram.tilav.vault") {
+    #if os(iOS)
+    private static let defaultUseKeychain = true
+    #else
+    private static let defaultUseKeychain = false
+    #endif
+
+    public init(
+        defaults: UserDefaults? = nil,
+        keychainService: String = "org.safegram.tilav.vault",
+        useKeychain: Bool? = nil
+    ) {
         if let defaults = defaults {
             self.defaults = defaults
         } else if let group = UserDefaults(suiteName: SafegramConfig.appGroupSuiteName) {
@@ -48,6 +59,7 @@ public final class SafegramHiddenChatsManager {
             self.defaults = .standard
         }
         self.keychainService = keychainService
+        self.useKeychain = useKeychain ?? Self.defaultUseKeychain
     }
 
     public var vaultState: SafegramVaultState {
@@ -328,6 +340,7 @@ public final class SafegramHiddenChatsManager {
     }
 
     private func saveSecret(_ value: String, account: String) {
+        guard useKeychain else { return }
         let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -342,6 +355,7 @@ public final class SafegramHiddenChatsManager {
     }
 
     private func loadSecret(account: String) -> String? {
+        guard useKeychain else { return nil }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -356,6 +370,7 @@ public final class SafegramHiddenChatsManager {
     }
 
     private func deleteSecret(account: String) {
+        guard useKeychain else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
