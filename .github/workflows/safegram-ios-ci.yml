@@ -61,12 +61,25 @@ jobs:
           git submodule sync --recursive
           git submodule update --init --recursive --depth 1
 
-      - name: Cache Bazel repository & disk cache
-        uses: actions/cache@v4
+      - name: Restore Bazel disk cache (Full Build)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
+        uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}
+          key: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
           restore-keys: |
+            bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-
+            bazel-full-${{ runner.os }}-${{ runner.arch }}-
+            bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore Bazel disk cache (Fast Tests)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            bazel-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-
             bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Ensure Bazel 9.2.0 binary & Architecture Guards
@@ -222,3 +235,17 @@ jobs:
             --disableProvisioningProfiles \
             --buildNumber=13500 \
             --configuration=debug_sim_arm64
+
+      - name: Save Bazel disk cache (Full Build - even on partial failure)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+
+      - name: Save Bazel disk cache (Fast Tests)
+        if: ${{ success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only') }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/telegram-bazel-cache
+          key: bazel-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}

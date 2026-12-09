@@ -223,8 +223,8 @@
 // No-op except for being a human readable signal.
 #define ABSL_POINTERS_DEFAULT_NONNULL
 
-#if defined(__clang__) && !defined(__OBJC__) && \
-    ABSL_HAVE_FEATURE(nullability_on_classes)
+#if 0  // Safegram Xcode 26.3 compat: disable _Nonnull/_Nullable on C++ templates (WebRTC scoped_refptr)
+// Original: #if defined(__clang__) && !defined(__OBJC__) && ABSL_HAVE_FEATURE(nullability_on_classes)
 // absl_nonnull (default with `ABSL_POINTERS_DEFAULT_NONNULL`)
 //
 // The indicated pointer is never null. It is the responsibility of the provider
@@ -309,7 +309,8 @@
 // Note: Compilers that don't support the `nullability_on_classes` feature will
 // allow nullability annotations to be applied to any type, not just ones marked
 // with `ABSL_NULLABILITY_COMPATIBLE`.
-#if ABSL_HAVE_FEATURE(nullability_on_classes)
+#if 0  // Safegram Xcode 26.3 compat
+// Original: #if ABSL_HAVE_FEATURE(nullability_on_classes)
 #define ABSL_NULLABILITY_COMPATIBLE _Nullable
 #else
 #define ABSL_NULLABILITY_COMPATIBLE
