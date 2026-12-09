@@ -153,6 +153,7 @@ public final class SafegramSyncService {
         static let lastBankSync = "safegram_sync_bank_last_ts"
         static let processedMsgIds = "safegram_sync_processed_msg_ids"
         static let seenBroadcastIds = "safegram_sync_seen_broadcast_ids"
+        static let webPushSubscriptionMap = "safegram_webpush_sub_map"
     }
 
     private let baseUrl: String
@@ -571,6 +572,56 @@ public final class SafegramSyncService {
         session.dataTask(with: request) { _, response, _ in
             let ok = (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
             completion?(ok)
+        }.resume()
+    }
+
+    public func cachedWebPushSubscriptionJson(forApnsTokenHex tokenHex: String) -> String? {
+        let map = defaults.dictionary(forKey: CacheKey.webPushSubscriptionMap) as? [String: String]
+        return map?[tokenHex]
+    }
+
+    /// Registers the device's APNs token with Safegram's WebPush->APNs bridge and returns
+    /// a WebPush subscription JSON string suitable for Telegram `account.registerDevice(tokenType: 10)`.
+    public func registerWebPushBridge(
+        apnsTokenHex: String,
+        telegramId: String? = nil,
+        sandbox: Bool = false,
+        completion: @escaping (String?) -> Void
+    ) {
+        let cleanHex = apnsTokenHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanHex.isEmpty, let url = URL(string: "\(baseUrl)/api/safegram/webpush/register") else {
+            completion(nil)
+            return
+        }
+
+        struct RequestBody: Encodable {
+            let apnsToken: String
+            let telegramId: String?
+            let sandbox: Bool
+        }
+        struct ResponseBody: Decodable {
+            let subscriptionJson: String
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(RequestBody(apnsToken: cleanHex, telegramId: telegramId, sandbox: sandbox))
+
+        session.dataTask(with: request) { [weak self] data, response, _ in
+            guard let self = self,
+                  let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let data = data,
+                  let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data),
+                  !decoded.subscriptionJson.isEmpty else {
+                completion(self?.cachedWebPushSubscriptionJson(forApnsTokenHex: cleanHex))
+                return
+            }
+            var map = (self.defaults.dictionary(forKey: CacheKey.webPushSubscriptionMap) as? [String: String]) ?? [:]
+            map[cleanHex] = decoded.subscriptionJson
+            self.defaults.set(map, forKey: CacheKey.webPushSubscriptionMap)
+            completion(decoded.subscriptionJson)
         }.resume()
     }
 }
