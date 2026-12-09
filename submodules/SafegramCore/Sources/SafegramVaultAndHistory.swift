@@ -282,15 +282,17 @@ public final class SafegramHiddenChatsManager {
     }
 
     private static func generateSaltHex() -> String {
-        var saltBytes = [UInt8](repeating: 0, count: 16)
-        _ = SecRandomCopyBytes(kSecRandomDefault, saltBytes.count, &saltBytes)
+        let saltCount = 16
+        var saltBytes = [UInt8](repeating: 0, count: saltCount)
+        _ = SecRandomCopyBytes(kSecRandomDefault, saltCount, &saltBytes)
         return saltBytes.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func computePbkdf2Hash(passcode: String, saltHex: String) -> String {
         let passwordData = Data("safegram_ios_vault:\(passcode)".utf8)
         let saltData = Data(saltHex.utf8)
-        var derived = [UInt8](repeating: 0, count: 32)
+        let derivedCount = 32
+        var derived = [UInt8](repeating: 0, count: derivedCount)
         let status = derived.withUnsafeMutableBytes { derivedPtr in
             saltData.withUnsafeBytes { saltPtr in
                 passwordData.withUnsafeBytes { passPtr in
@@ -303,7 +305,7 @@ public final class SafegramHiddenChatsManager {
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
                         pbkdf2Iterations,
                         derivedPtr.bindMemory(to: UInt8.self).baseAddress,
-                        derived.count
+                        derivedCount
                     )
                 }
             }
