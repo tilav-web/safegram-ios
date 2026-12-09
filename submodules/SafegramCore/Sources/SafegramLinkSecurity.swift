@@ -42,7 +42,7 @@ public final class SafegramLinkSecurity {
     )
 
     private static let base64TokenRegex = try! NSRegularExpression(
-        pattern: "(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{6,32}={0,2}(?![A-Za-z0-9+/=])",
+        pattern: "(?<![A-Za-z0-9+/\\-_])[A-Za-z0-9+/\\-_]{6,40}={0,2}(?![A-Za-z0-9+/\\-_])",
         options: []
     )
 
@@ -189,6 +189,8 @@ public final class SafegramLinkSecurity {
         for match in Self.base64TokenRegex.matches(in: urlDecoded, options: [], range: nsRange) {
             guard let range = Range(match.range, in: urlDecoded) else { continue }
             var token = String(urlDecoded[range])
+                .replacingOccurrences(of: "-", with: "+")
+                .replacingOccurrences(of: "_", with: "/")
             let remainder = token.count % 4
             if remainder > 0 {
                 token += String(repeating: "=", count: 4 - remainder)
