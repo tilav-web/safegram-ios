@@ -56,6 +56,17 @@ extension RichTextEngineEditorView {
         let wasParking = isParkingCaretForStructuralSelection
         isParkingCaretForStructuralSelection = true
         defer { isParkingCaretForStructuralSelection = wasParking }
+        var targetIndex = 0
+        if let wanted = cell {
+            for idx in 0..<freshRoles.count {
+                if let coords = freshRoles[idx].tableCellCoordinates,
+                   coords.row == wanted.row && coords.column == wanted.column {
+                    targetIndex = idx
+                    break
+                }
+            }
+        }
+        let target = targetIndex
         deliveringOneChangeNotification {
             performHostStructuralEdit {
                 replaceFlat(run, with: text, adopting: plan)
@@ -66,9 +77,6 @@ extension RichTextEngineEditorView {
                     restoreStyleFlat(NSRange(location: offset, length: block.length), from: block)
                     offset += block.length + 1
                 }
-                let target = cell.flatMap { wanted in
-                    freshRoles.firstIndex { $0.tableCellCoordinates.map { $0 == wanted } ?? false }
-                } ?? 0
                 engineSelectedRange = NSRange(
                     location: flatOffset(ofRoleAt: roles.lowerBound + target), length: 0)
             }
