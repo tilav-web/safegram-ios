@@ -9,8 +9,8 @@ public func neutralOutgoingBubbleColor(dark: Bool) -> UInt32 {
     return dark ? 0x2f2f2f : 0xf4f4f4
 }
 
-/// Only the bubbles are gray: the night half keeps Telegram's blue accent instead of Night's white.
-private let neutralNightAccentColor = UIColor(rgb: 0x3e88f7)
+/// Only the bubbles are gray: the night half keeps Safegram's emerald accent.
+private let neutralNightAccentColor = UIColor(rgb: 0x34D399)
 
 private func makeDefaultNeutralPresentationTheme(dark: Bool, extendingThemeReference: PresentationThemeReference?, serviceBackgroundColor: UIColor?, preview: Bool) -> PresentationTheme {
     let reference = extendingThemeReference ?? .builtin(dark ? .neutralNight : .neutral)
@@ -202,10 +202,7 @@ public func makeBubblelessPresentationTheme(mediaBox: MediaBox, themeSettings: P
     
     let storedColors = themeSettings.themeSpecificAccentColors[reference.index]
     var colors = storedColors
-    // As with bubbles, Night at night without colours of its own takes Telegram's blue.
-    if autoNightModeTriggered && reference == .builtin(.night) && colors == nil {
-        colors = PresentationThemeAccentColor(baseColor: .blue)
-    }
+    // Safegram Night defaults directly to our Obsidian + Emerald palette (no forced Telegram Blue override).
     if let current = colors, current.baseColor == .theme {
         colors = nil
     }

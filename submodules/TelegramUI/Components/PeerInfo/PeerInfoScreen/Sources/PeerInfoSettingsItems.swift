@@ -269,7 +269,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     } else {
         notificationsWarning = false
     }
-    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 9901, label: .text(SafegramConfig.shared.isGhostModeActive ? "Ghost" : ""), text: SafegramConfig.tr(uz: "Safegram sozlamalari", ru: "Настройки Safegram", en: "Safegram Settings", lang: presentationData.strings.baseLanguageCode), icon: PresentationResourcesSettings.security, action: {
+    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 9901, label: .text(SafegramConfig.shared.isGhostModeActive ? "Ghost" : ""), text: SafegramConfig.tr(uz: "Safegram sozlamalari", ru: "Настройки Safegram", en: "Safegram Settings", lang: presentationData.strings.baseLanguageCode), icon: PresentationResourcesSettings.safegram, action: {
         if let controller = interaction.getController() {
             controller.push(makeSafegramSettingsController(context: context))
         }

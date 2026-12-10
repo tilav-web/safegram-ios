@@ -193,17 +193,48 @@ typedef enum {
         ];
         
         NSMutableDictionary *englishStrings = [[NSMutableDictionary alloc] init];
-        NSBundle *bundle = [NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:@"en" ofType:@"lproj"]];
-        for (NSString *key in stringKeys) {
-            if (bundle != nil) {
-                NSString *value = [bundle localizedStringForKey:key value:key table:nil];
-                if (value != nil) {
-                    englishStrings[key] = value;
+        NSString *preferredLang = [[NSLocale preferredLanguages].firstObject lowercaseString] ?: @"en";
+        if ([preferredLang hasPrefix:@"uz"]) {
+            englishStrings[@"Tour.Title1"] = @"Safegram";
+            englishStrings[@"Tour.Text1"] = @"Dunyodagi eng **tezkor** va **himoyalangan** messenjer.\n**Bepul** va xavfsiz.";
+            englishStrings[@"Tour.Title2"] = @"Tezkor";
+            englishStrings[@"Tour.Text2"] = @"**Safegram** xabarlarni boshqa barcha\nilovalardan tezroq yetkazadi.";
+            englishStrings[@"Tour.Title3"] = @"Kuchli";
+            englishStrings[@"Tour.Text3"] = @"**Safegram**da media va chatlar\nhajmi bo'yicha cheklov yo'q.";
+            englishStrings[@"Tour.Title4"] = @"Himoyalangan";
+            englishStrings[@"Tour.Text4"] = @"**Safegram** sizni fishing, firibgarlik\nva xakerlik hujumlaridan himoya qiladi.";
+            englishStrings[@"Tour.Title5"] = @"Bulutli";
+            englishStrings[@"Tour.Text5"] = @"**Safegram** xabarlaringizga bir nechta\nqurilmadan kirish imkonini beradi.";
+            englishStrings[@"Tour.Title6"] = @"Bepul";
+            englishStrings[@"Tour.Text6"] = @"**Safegram** chat va media uchun\nbepul cheksiz bulutli xotira beradi.";
+            englishStrings[@"Tour.StartButton"] = @"Muloqotni boshlash";
+        } else if ([preferredLang hasPrefix:@"ru"]) {
+            englishStrings[@"Tour.Title1"] = @"Safegram";
+            englishStrings[@"Tour.Text1"] = @"Самый **быстрый** и **защищённый** мессенджер.\n**Бесплатный** и безопасный.";
+            englishStrings[@"Tour.Title2"] = @"Быстрый";
+            englishStrings[@"Tour.Text2"] = @"**Safegram** доставляет сообщения\nбыстрее любого другого приложения.";
+            englishStrings[@"Tour.Title3"] = @"Мощный";
+            englishStrings[@"Tour.Text3"] = @"В **Safegram** нет ограничений на\nразмер медиафайлов и чатов.";
+            englishStrings[@"Tour.Title4"] = @"Защищённый";
+            englishStrings[@"Tour.Text4"] = @"**Safegram** защищает вас от фишинга,\nмошенников и хакерских атак.";
+            englishStrings[@"Tour.Title5"] = @"Облачный";
+            englishStrings[@"Tour.Text5"] = @"**Safegram** позволяет открывать\nсообщения с нескольких устройств.";
+            englishStrings[@"Tour.Title6"] = @"Бесплатный";
+            englishStrings[@"Tour.Text6"] = @"**Safegram** предоставляет бесплатное\nоблачное хранилище без ограничений.";
+            englishStrings[@"Tour.StartButton"] = @"Начать общение";
+        } else {
+            NSBundle *bundle = [NSBundle bundleWithPath:[[NSBundle mainBundle] pathForResource:@"en" ofType:@"lproj"]];
+            for (NSString *key in stringKeys) {
+                if (bundle != nil) {
+                    NSString *value = [bundle localizedStringForKey:key value:key table:nil];
+                    if (value != nil) {
+                        englishStrings[key] = value;
+                    } else {
+                        englishStrings[key] = key;
+                    }
                 } else {
                     englishStrings[key] = key;
                 }
-            } else {
-                englishStrings[key] = key;
             }
         }
         _englishStrings = englishStrings;

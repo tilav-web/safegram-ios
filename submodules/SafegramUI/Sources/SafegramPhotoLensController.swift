@@ -86,7 +86,7 @@ private enum SafegramLensEntry: ItemListNodeEntry {
             case .bankCard: badge = "💳 \(entity.bankName ?? entity.cardSystem ?? "Card")"
             case .phone: badge = "📞 Call"
             case .url: badge = entity.isDangerous ? "⚠️ Phishing" : "🌐 Open"
-            case .username: badge = "💬 Telegram"
+            case .username: badge = "💬 Safegram"
             case .email: badge = "✉️ Email"
             }
             return ItemListDisclosureItem(presentationData: presentationData, title: entity.rawText, label: badge, sectionId: self.section, style: .blocks, action: {

@@ -15,15 +15,9 @@
               "value" : "normal"
             }
           ],
-          "fill-specializations" : [
-            {
-              "appearance" : "dark",
-              "value" : "automatic"
-            }
-          ],
           "glass" : true,
-          "image-name" : "Plane.svg",
-          "name" : "Plane",
+          "image-name" : "SafegramMark.png",
+          "name" : "SafegramMark",
           "position-specializations" : [
             {
               "idiom" : "watchOS",
@@ -59,7 +53,10 @@
             {
               "appearance" : "dark",
               "value" : {
-                "automatic-gradient" : "srgb:0.06275,0.72549,0.50588,1.00000"
+                "linear-gradient" : [
+                  "srgb:0.05098,0.06667,0.09020,1.00000",
+                  "srgb:0.02353,0.23137,0.16471,1.00000"
+                ]
               }
             }
           ],

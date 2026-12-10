@@ -136,29 +136,75 @@ public final class PresentationData: Equatable {
     }
 }
 
+private let safegramPreservedTelegramTerms: [String] = [
+    "Telegram Premium",
+    "Telegram Business",
+    "Telegram Stars",
+    "Telegram Passport",
+    "Telegram Wallet",
+    "Telegram Desktop",
+    "Telegram Web",
+    "Telegram API",
+    "Telegram Bot",
+    "Telegram Ads",
+    "Telegram X",
+    "Telegram Channel",
+    "Telegram Channels",
+    "Telegram Group",
+    "Telegram Groups",
+    "Telegram Gateway",
+    "Telegram Mini",
+    "Telegram Gift",
+    "Telegram Gifts",
+    "telegram.org",
+    "telegram.me",
+    "t.me"
+]
+
+public func safegramRebrandString(_ input: String) -> String {
+    guard input.contains("Telegram") || input.contains("Телеграм") else {
+        return input
+    }
+    var work = input
+    var placeholders: [(String, String)] = []
+    for (idx, term) in safegramPreservedTelegramTerms.enumerated() {
+        if work.contains(term) {
+            let token = "__SG_KEEP_\(idx)__"
+            work = work.replacingOccurrences(of: term, with: token)
+            placeholders.append((token, term))
+        }
+    }
+    work = work.replacingOccurrences(of: "Telegram", with: "Safegram")
+    work = work.replacingOccurrences(of: "Телеграм", with: "Safegram")
+    for (token, term) in placeholders {
+        work = work.replacingOccurrences(of: token, with: term)
+    }
+    return work
+}
+
 public func dictFromLocalization(_ value: Localization) -> [String: String] {
     var dict: [String: String] = [:]
     for entry in value.entries {
         switch entry {
             case let .string(key, value):
-                dict[key] = value
+                dict[key] = safegramRebrandString(value)
             case let .pluralizedString(key, zero, one, two, few, many, other):
                 if let zero = zero {
-                    dict["\(key)_zero"] = zero
+                    dict["\(key)_zero"] = safegramRebrandString(zero)
                 }
                 if let one = one {
-                    dict["\(key)_1"] = one
+                    dict["\(key)_1"] = safegramRebrandString(one)
                 }
                 if let two = two {
-                    dict["\(key)_2"] = two
+                    dict["\(key)_2"] = safegramRebrandString(two)
                 }
                 if let few = few {
-                    dict["\(key)_3_10"] = few
+                    dict["\(key)_3_10"] = safegramRebrandString(few)
                 }
                 if let many = many {
-                    dict["\(key)_many"] = many
+                    dict["\(key)_many"] = safegramRebrandString(many)
                 }
-                dict["\(key)_any"] = other
+                dict["\(key)_any"] = safegramRebrandString(other)
         }
     }
     return dict
@@ -815,10 +861,6 @@ public func updatedPresentationData(accountManager: AccountManager<TelegramAccou
                         if autoNightModeTriggered {
                             let automaticTheme = themeSettings.automaticThemeSwitchSetting.theme
                             effectiveColors = themeSettings.themeSpecificAccentColors[automaticTheme.index]
-                            
-                            if automaticTheme == .builtin(.night) && effectiveColors == nil {
-                                effectiveColors = PresentationThemeAccentColor(baseColor: .blue)
-                            }
                             
                             let themeSpecificWallpaper = (themeSettings.themeSpecificChatWallpapers[coloredThemeIndex(reference: automaticTheme, accentColor: effectiveColors)] ?? themeSettings.themeSpecificChatWallpapers[automaticTheme.index])
                             

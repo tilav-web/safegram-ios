@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg width="1024px" height="1024px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
-    <title>Plane</title>
-    <g id="Plane" stroke="none" fill="none" fill-rule="evenodd">
-        <path d="M512,262 L716,352 L716,512 C716,650 629,762 512,804 C395,762 308,650 308,512 L308,352 L512,262 Z M474,580 L618,436 L580,398 L474,504 L424,454 L386,492 L474,580 Z" fill="#FFFFFF"></path>
-    </g>
-</svg>

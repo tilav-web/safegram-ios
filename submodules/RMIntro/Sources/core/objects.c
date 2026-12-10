@@ -139,7 +139,7 @@ void setup_shaders()
     "void main(){"
     "    gl_FragColor = texture2D(u_TextureUnit, v_TextureCoordinates);"
     "   float p = u_Alpha*gl_FragColor.w;"
-    "   gl_FragColor = vec4(0,0.6,0.898,p);"
+    "   gl_FragColor = vec4(0.063,0.725,0.506,p);"
     "}";
     
     texture_program_blue = get_texture_program(build_program(vshader_texture_blue, (GLint)strlen(vshader_texture_blue), fshader_texture_blue, (GLint)strlen(fshader_texture_blue)));
@@ -214,7 +214,7 @@ void setup_shaders()
     "    gl_FragColor = texture2D(u_TextureUnit, v_TextureCoordinates);"
     "   float p = u_Alpha*gl_FragColor.w;"
     //"    gl_FragColor = vec4(100./255.,182./255.,248./255.,p);"
-    "    gl_FragColor = vec4(42./255.,180./255.,247./255.,p);"
+    "    gl_FragColor = vec4(52./255.,211./255.,153./255.,p);"
     "}";
     
     texture_program_light_blue = get_texture_program(build_program(vshader, (GLint)strlen(vshader), fshader, (GLint)strlen(fshader)));
@@ -274,7 +274,7 @@ void setup_shaders()
         "void main(){"
         "    gl_FragColor = texture2D(u_TextureUnit, v_TextureCoordinates);"
         "   float p = u_Alpha*gl_FragColor.w;"
-        "   gl_FragColor = vec4(0.09,0.133,0.176,p);"
+        "   gl_FragColor = vec4(0.02,0.369,0.275,p);"
         "}";
     
     texture_program_dark_blue = get_texture_program(build_program(vshader, (GLint)strlen(vshader), fshader, (GLint)strlen(fshader)));

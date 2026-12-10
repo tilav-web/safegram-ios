@@ -79,7 +79,16 @@ public final class AuthorizationSequenceSplashController: ViewController {
             return defaultPresentationStrings.Items_NOfM("\(page)", "\(count)").string
         }
 
-        self.startButton = SolidRoundedButtonNode(title: "Start Messaging", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
+        let preferredLang = (Locale.preferredLanguages.first ?? "en").lowercased()
+        let startButtonTitle: String
+        if preferredLang.hasPrefix("uz") {
+            startButtonTitle = "Muloqotni boshlash"
+        } else if preferredLang.hasPrefix("ru") {
+            startButtonTitle = "Начать общение"
+        } else {
+            startButtonTitle = "Start Messaging"
+        }
+        self.startButton = SolidRoundedButtonNode(title: startButtonTitle, theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
         self.startButton.accessibilityIdentifier = "Auth.Welcome.StartButton"
 
         super.init(navigationBarPresentationData: nil)

@@ -511,7 +511,7 @@ void on_surface_created() {
     // Powerful
     infinity = create_infinity(11.7, .0, 32, white_color);
 
-    vec4 powerful_bg_color = {47/255., 90/255., 131/255., 1};
+    vec4 powerful_bg_color = {13/255., 122/255., 86/255., 1};
     powerful_bg = create_rectangle(CSizeMake(200, 200), powerful_bg_color);
     powerful_mask = create_textured_rectangle(CSizeMake(200, 200), powerful_mask_texture);
 
@@ -552,7 +552,7 @@ void on_surface_created() {
     cloud_cover = create_rectangle(CSizeMake(240, 100), white_color);
     cloud_cover.params.anchor.y = -50;
 
-    vec4 cloud_color = {42/255., 180/255., 247/255., 1};
+    vec4 cloud_color = {16/255., 185/255., 129/255., 1};
     cloud_bg = create_rectangle(CSizeMake(160*2, 160*2), cloud_color);
 }
 

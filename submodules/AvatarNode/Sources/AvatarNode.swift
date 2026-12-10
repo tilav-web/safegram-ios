@@ -27,6 +27,12 @@ private let anonymousSavedMessagesDarkIcon = generateTintedImage(image: UIImage(
 private let myNotesIcon = generateTintedImage(image: UIImage(bundleImageName: "Avatar/MyNotesIcon"), color: .white)
 private let cameraIcon = generateTintedImage(image: UIImage(bundleImageName: "Avatar/CameraIcon"), color: .white)
 private let storyIcon = generateTintedImage(image: UIImage(bundleImageName: "Share/Story"), color: .white)
+private let safegramServiceAvatar = UIImage(bundleImageName: "Safegram/ServiceAvatar")?.precomposed()
+
+private func isSafegramServicePeerId(_ peerId: EnginePeer.Id?) -> Bool {
+    guard let peerId else { return false }
+    return peerId.namespace == Namespaces.Peer.CloudUser && peerId.id._internalGetInt64Value() == 888000
+}
 
 public func avatarPlaceholderFont(size: CGFloat) -> UIFont {
     return Font.with(size: size, design: .round, weight: .bold)
@@ -135,9 +141,13 @@ public func calculateAvatarColors(context: AccountContext?, explicitColorIndex: 
             colors = [backgroundColors.1, backgroundColors.0]
         } else if case .cameraIcon = icon {
             colors = AvatarNode.repostColors
+        } else if case .safegramServiceIcon = icon {
+            colors = [UIColor(rgb: 0x059669), UIColor(rgb: 0x047857)]
         } else {
             colors = AvatarNode.grayscaleColors
         }
+    } else if isSafegramServicePeerId(peerId) {
+        colors = [UIColor(rgb: 0x059669), UIColor(rgb: 0x047857)]
     } else if colorIndex == -1 {
         if let theme {
             let backgroundColors = theme.chatList.unpinnedArchiveAvatarColor.backgroundColors.colors
@@ -230,6 +240,9 @@ public func avatarNodeResolvedImage(context genericContext: AccountContext, peer
         }
     } else if peer?.restrictionText(platform: "ios", contentSettings: genericContext.currentContentSettings.with { $0 }) == nil {
         representation = peer?.smallProfileImage
+        if representation == nil && isSafegramServicePeerId(peer?.id) {
+            icon = .safegramServiceIcon
+        }
     }
     return (representation, icon, synchronousLoad)
 }
@@ -404,6 +417,15 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
             if let storyIcon = storyIcon {
                 context.draw(storyIcon.cgImage!, in: CGRect(origin: CGPoint(x: floor((bounds.size.width - storyIcon.size.width) / 2.0), y: floor((bounds.size.height - storyIcon.size.height) / 2.0)), size: storyIcon.size))
             }
+        } else if case .safegramServiceIcon = parameters.icon {
+            if let safegramServiceAvatar = safegramServiceAvatar, let cgImage = safegramServiceAvatar.cgImage {
+                context.saveGState()
+                context.translateBy(x: bounds.size.width / 2.0, y: bounds.size.height / 2.0)
+                context.scaleBy(x: 1.0, y: -1.0)
+                context.translateBy(x: -bounds.size.width / 2.0, y: -bounds.size.height / 2.0)
+                context.draw(cgImage, in: CGRect(origin: .zero, size: bounds.size))
+                context.restoreGState()
+            }
         } else if case .editAvatarIcon = parameters.icon, let theme = parameters.theme, !parameters.hasImage {
             context.translateBy(x: bounds.size.width / 2.0, y: bounds.size.height / 2.0)
             context.scaleBy(x: 1.0, y: -1.0)
@@ -468,6 +490,7 @@ public enum AvatarNodeIcon: Equatable {
     case repostIcon
     case cameraIcon
     case storyIcon
+    case safegramServiceIcon
 }
 
 public enum AvatarNodeImageOverride: Equatable {
@@ -877,6 +900,9 @@ public final class AvatarNode: ASDisplayNode {
                 }
             } else if peer?.restrictionText(platform: "ios", contentSettings: contentSettings) == nil {
                 representation = peer?.smallProfileImage
+                if representation == nil && isSafegramServicePeerId(peer?.id) {
+                    icon = .safegramServiceIcon
+                }
             }
             
             let updatedState: AvatarNodeState = .peerAvatar(peer?.id ?? EnginePeer.Id(0), peer?.nameColor, peer?.displayLetters ?? [], representation, clipStyle, cutoutRect)
