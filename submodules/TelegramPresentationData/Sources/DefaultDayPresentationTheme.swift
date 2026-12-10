@@ -1103,14 +1103,14 @@ public func makeDefaultDayPresentationTheme(extendingThemeReference: Presentatio
 }
 
 public let legacyBuiltinWallpaperGradientColors: [UIColor] = [
-    UIColor(rgb: 0xd6e2ee)
+    UIColor(rgb: 0xE4F5EE)
 ]
 
 public let defaultBuiltinWallpaperGradientColors: [UIColor] = [
-    UIColor(rgb: 0xdbddbb),
-    UIColor(rgb: 0x6ba587),
-    UIColor(rgb: 0xd5d88d),
-    UIColor(rgb: 0x88b884)
+    UIColor(rgb: 0xE2F5EC),
+    UIColor(rgb: 0x9AD9BC),
+    UIColor(rgb: 0xEAF8F1),
+    UIColor(rgb: 0x86CFAF)
 ]
 
 public struct BuiltinWallpaperData {

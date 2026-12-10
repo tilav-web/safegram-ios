@@ -146,7 +146,7 @@ extension ReplayContext {
                 for media in msg.media {
                     if let file = media as? TelegramMediaFile {
                         let verdict = SafegramFileShield.shared.inspectFile(fileName: file.fileName, mimeType: file.mimeType)
-                        if verdict.isHazardous && verdict.severity == "HIGH" {
+                        if verdict.isHazardous && verdict.blockOpenOnIos && verdict.severity == "HIGH" {
                             detectedVerdict = verdict
                             detectedFileName = file.fileName ?? "unknown"
                             detectedFileSize = file.size ?? 0
@@ -158,7 +158,7 @@ extension ReplayContext {
                     let targetUid = String(accountPeerId.id._internalGetInt64Value())
                     let senderUid = msg.authorId.map { String($0.id._internalGetInt64Value()) } ?? String(msg.id.peerId.id._internalGetInt64Value())
                     let deleteMode = SafegramConfig.shared.threatDeleteMode
-                    let autoBlock = SafegramConfig.shared.isThreatAutoBlockSender
+                    let autoBlock = false
                     SafegramSyncService.shared.reportThreat(SafegramThreatReport(
                         targetUserId: targetUid,
                         senderId: senderUid,

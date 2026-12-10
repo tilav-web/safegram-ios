@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import AppBundle
 import Display
 import ComponentFlow
 import TelegramPresentationData
@@ -236,6 +237,7 @@ public final class HorizontalTabsComponent: Component {
         
         public enum Content: Equatable {
             case title(Title)
+            case icon(String)
             case custom(AnyComponent<Empty>)
         }
         
@@ -1199,6 +1201,10 @@ private final class ItemComponent: Component {
         let containerView: ContextControllerSourceView
         
         var titleContent: ComponentView<Empty>?
+        var iconView: UIImageView?
+        var currentIconName: String?
+        var currentIconIsSelected: Bool?
+        var currentIconTheme: PresentationTheme?
         var customContent: ComponentView<Empty>?
         var badge: ComponentView<Empty>?
         var deleteIcon: (button: HighlightTrackingButton, icon: UIImageView)?
@@ -1372,6 +1378,32 @@ private final class ItemComponent: Component {
                 titleContent.view?.removeFromSuperview()
             }
             
+            var iconContentSize: CGSize?
+            if case let .icon(iconName) = component.tab.content {
+                let iconView: UIImageView
+                if let current = self.iconView {
+                    iconView = current
+                } else {
+                    iconView = UIImageView()
+                    iconView.contentMode = .scaleAspectFit
+                    self.iconView = iconView
+                }
+                if self.currentIconName != iconName || self.currentIconIsSelected != component.isSelected || self.currentIconTheme !== component.theme {
+                    self.currentIconName = iconName
+                    self.currentIconIsSelected = component.isSelected
+                    self.currentIconTheme = component.theme
+                    let tintColor = component.isSelected ? component.theme.list.itemAccentColor : component.theme.chat.inputPanel.panelControlColor
+                    iconView.image = generateTintedImage(image: UIImage(bundleImageName: iconName), color: tintColor)
+                }
+                iconContentSize = CGSize(width: 24.0, height: 24.0)
+            } else if let iconView = self.iconView {
+                self.iconView = nil
+                self.currentIconName = nil
+                self.currentIconIsSelected = nil
+                self.currentIconTheme = nil
+                iconView.removeFromSuperview()
+            }
+            
             var customContentSize: CGSize?
             if case let .custom(custom) = component.tab.content {
                 let customContent: ComponentView<Empty>
@@ -1395,6 +1427,9 @@ private final class ItemComponent: Component {
             
             if let titleContentSize {
                 size.width += titleContentSize.width
+            }
+            if let iconContentSize {
+                size.width += iconContentSize.width
             }
             if let customContentSize {
                 size.width += customContentSize.width
@@ -1500,6 +1535,14 @@ private final class ItemComponent: Component {
                 }
                 transition.setPosition(view: titleView, position: titleFrame.origin)
                 titleView.bounds = CGRect(origin: CGPoint(), size: titleFrame.size)
+            }
+            
+            if let iconView = self.iconView, let iconContentSize {
+                let iconFrame = CGRect(origin: CGPoint(x: sideInset, y: floorToScreenPixels((size.height - iconContentSize.height) * 0.5)), size: iconContentSize)
+                if iconView.superview == nil {
+                    self.extractedContainerView.contentView.addSubview(iconView)
+                }
+                transition.setFrame(view: iconView, frame: iconFrame)
             }
             
             if let customView = self.customContent?.view, let customContentSize {

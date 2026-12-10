@@ -156,6 +156,10 @@ private let safegramPreservedTelegramTerms: [String] = [
     "Telegram Mini",
     "Telegram Gift",
     "Telegram Gifts",
+    "Telegram FAQ",
+    "Telegram Features",
+    "Вопросы о Telegram",
+    "Возможности Telegram",
     "telegram.org",
     "telegram.me",
     "t.me"

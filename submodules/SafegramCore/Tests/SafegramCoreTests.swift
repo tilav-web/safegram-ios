@@ -61,7 +61,16 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(profileVerdict.blockOpenOnIos)
         XCTAssertEqual(profileVerdict.kind, .iosConfigProfile)
 
-        // 2. Disguised APK renamed to ".jpg" with ZIP + classes.dex magic bytes -> Caught for Family Forward Guard!
+        // 2. Plain .apk on iOS is NOT blocked by default (iOS-only shields keep UX unobstructed)
+        let plainApkVerdict = SafegramFileShield.shared.inspectFile(
+            fileName: "device-simulator.apk",
+            mimeType: "application/vnd.android.package-archive"
+        )
+        XCTAssertFalse(plainApkVerdict.isHazardous)
+
+        // 3. Disguised APK renamed to ".jpg" with ZIP + classes.dex magic bytes -> Caught only if optional forward guard is enabled
+        SafegramConfig.shared.isApkForwardGuardEnabled = true
+        defer { SafegramConfig.shared.isApkForwardGuardEnabled = false }
         var fakeJpgApk = Data([0x50, 0x4B, 0x03, 0x04])
         fakeJpgApk.append(Data("classes.dex AndroidManifest.xml".utf8))
         let apkVerdict = SafegramFileShield.shared.inspectFile(
@@ -70,6 +79,7 @@ final class SafegramCoreTests: XCTestCase {
             fileDataPrefix: fakeJpgApk
         )
         XCTAssertTrue(apkVerdict.isHazardous)
+        XCTAssertFalse(apkVerdict.blockOpenOnIos)
         XCTAssertTrue(apkVerdict.blockForwardToOthers)
         XCTAssertEqual(apkVerdict.kind, .crossPlatformMalware)
     }
@@ -252,7 +262,7 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(rtlVerdict.isHazardous)
         XCTAssertEqual(rtlVerdict.kind, .maliciousDocument)
 
-        let doubleExt = SafegramFileShield.shared.inspectFile(fileName: "Jarima_IIV.pdf.apk")
+        let doubleExt = SafegramFileShield.shared.inspectFile(fileName: "Jarima_IIV.pdf.mobileconfig")
         XCTAssertTrue(doubleExt.isHazardous)
         XCTAssertEqual(doubleExt.kind, .maliciousDocument)
 

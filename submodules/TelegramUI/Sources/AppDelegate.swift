@@ -345,6 +345,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var safegramActiveFirstName: String?
     private var safegramActiveLastName: String?
     private var safegramObserversRegistered = false
+    private var safegramProvisioningFolderUids = Set<Int64>()
+    private var safegramLanguageDisposable: Disposable?
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
@@ -1418,6 +1420,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             |> deliverOnMainQueue
             |> map { accountAndSettings -> AuthorizedApplicationContext? in
                 return accountAndSettings.flatMap { context, callListSettings in
+                    self.safegramSyncAppLanguage(context: context)
+                    self.safegramProvisionDefaultFoldersIfNeeded(context: context)
                     return AuthorizedApplicationContext(sharedApplicationContext: sharedApplicationContext, mainWindow: self.mainWindow, context: context as! AccountContextImpl, accountManager: sharedApplicationContext.sharedContext.accountManager, showCallsTab: callListSettings.showTab, reinitializedNotificationSettings: {
                         let _ = (self.context.get()
                         |> take(1)
@@ -2441,6 +2445,127 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         })
     }
     
+    private func safegramSyncAppLanguage(context: AccountContext) {
+        let initialLang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+        SafegramConfig.shared.appLanguageCode = initialLang
+        self.safegramLanguageDisposable?.dispose()
+        self.safegramLanguageDisposable = (context.sharedContext.presentationData
+        |> map { $0.strings.baseLanguageCode }
+        |> distinctUntilChanged).start(next: { langCode in
+            SafegramConfig.shared.appLanguageCode = langCode
+        })
+    }
+
+    private func safegramProvisionDefaultFoldersIfNeeded(context: AccountContext) {
+        let uid = context.account.peerId.id._internalGetInt64Value()
+        guard uid != 0 else { return }
+        if SafegramConfig.shared.hasProvisionedDefaultFolders(userId: uid) {
+            return
+        }
+        if self.safegramProvisioningFolderUids.contains(uid) {
+            return
+        }
+        self.safegramProvisioningFolderUids.insert(uid)
+
+        let matchesCategoryFolder: ([ChatListFilter]) -> Bool = { filters in
+            let knownNames: Set<String> = [
+                "shaxsiy", "personal", "личные", "users", "people", "odamlar",
+                "guruhlar", "groups", "группы",
+                "kanallar", "channels", "каналы",
+                "botlar", "bots", "боты"
+            ]
+            for filter in filters {
+                if case let .filter(_, title, _, data) = filter {
+                    let c = data.categories
+                    if c == [.contacts, .nonContacts] || c == [.groups] || c == [.channels] || c == [.bots] {
+                        return true
+                    }
+                    let lowered = title.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if knownNames.contains(lowered) {
+                        return true
+                    }
+                }
+            }
+            return false
+        }
+
+        let _ = (context.engine.peers.updatedChatListFiltersInfo()
+        |> filter { $0.synchronized }
+        |> take(1)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] info in
+            self?.safegramProvisioningFolderUids.remove(uid)
+            guard !SafegramConfig.shared.hasProvisionedDefaultFolders(userId: uid) else {
+                return
+            }
+            SafegramConfig.shared.setProvisionedDefaultFolders(userId: uid, provisioned: true)
+
+            let existingServerCount = info.filters.filter {
+                if case .filter = $0 { return true }
+                return false
+            }.count
+            if matchesCategoryFolder(info.filters) || existingServerCount + 4 > 10 {
+                return
+            }
+
+            let langCode = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode.lowercased()
+            let folderSpecs: [(String, String, ChatListFilterPeerCategories)]
+            if langCode.hasPrefix("uz") {
+                folderSpecs = [
+                    ("Shaxsiy", "👤", [.contacts, .nonContacts]),
+                    ("Guruhlar", "👥", [.groups]),
+                    ("Kanallar", "📢", [.channels]),
+                    ("Botlar", "🤖", [.bots])
+                ]
+            } else if langCode.hasPrefix("ru") {
+                folderSpecs = [
+                    ("Личные", "👤", [.contacts, .nonContacts]),
+                    ("Группы", "👥", [.groups]),
+                    ("Каналы", "📢", [.channels]),
+                    ("Боты", "🤖", [.bots])
+                ]
+            } else {
+                folderSpecs = [
+                    ("Personal", "👤", [.contacts, .nonContacts]),
+                    ("Groups", "👥", [.groups]),
+                    ("Channels", "📢", [.channels]),
+                    ("Bots", "🤖", [.bots])
+                ]
+            }
+
+            let _ = context.engine.peers.updateChatListFiltersInteractively { filters in
+                let serverCount = filters.filter {
+                    if case .filter = $0 { return true }
+                    return false
+                }.count
+                if matchesCategoryFolder(filters) || serverCount + 4 > 10 {
+                    return filters
+                }
+                var updated = filters
+                for (name, emoticon, categories) in folderSpecs {
+                    let id = context.engine.peers.generateNewChatListFilterId(filters: updated)
+                    let data = ChatListFilterData(
+                        isShared: false,
+                        hasSharedLinks: false,
+                        categories: categories,
+                        excludeMuted: false,
+                        excludeRead: false,
+                        excludeArchived: true,
+                        includePeers: ChatListFilterIncludePeers(),
+                        excludePeers: [],
+                        color: nil
+                    )
+                    updated.append(.filter(
+                        id: id,
+                        title: ChatFolderTitle(text: name, entities: [], enableAnimations: true),
+                        emoticon: emoticon,
+                        data: data
+                    ))
+                }
+                return updated
+            }.startStandalone()
+        })
+    }
+
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
     }

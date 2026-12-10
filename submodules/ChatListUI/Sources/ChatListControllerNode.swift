@@ -1766,9 +1766,19 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                             }
                         }
                         
+                        let matchingFilter = self.mainContainerNode.availableFilters.first(where: { $0.id == entry.id })?.filter
+                        let iconName = safegramChatListTabIconName(entry: entry, filter: matchingFilter)
+                        let tabContent: HorizontalTabsComponent.Tab.Content = iconName.map { .icon($0) } ?? .title(title)
+                        let isBuiltinArchiveTab: Bool
+                        if case let .filter(idValue, _, _) = entry, idValue < 0 {
+                            isBuiltinArchiveTab = true
+                        } else {
+                            isBuiltinArchiveTab = false
+                        }
+                        
                         return HorizontalTabsComponent.Tab(
                             id: id,
-                            content: .title(title),
+                            content: tabContent,
                             badge: badge,
                             action: { [weak self] in
                                 guard let self, let tabContainerData = self.controller?.tabContainerData else {
@@ -1809,7 +1819,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                                     self.controller?.selectTab(id: mappedId)
                                 }
                             },
-                            contextAction: { [weak self] sourceView, gesture in
+                            contextAction: isBuiltinArchiveTab ? nil : { [weak self] sourceView, gesture in
                                 guard let self, let tabContainerData = self.controller?.tabContainerData else {
                                     return
                                 }
@@ -1833,7 +1843,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                                 
                                 self.controller?.tabContextGesture(id: mappedId, sourceNode: nil, sourceView: sourceView, gesture: gesture, keepInPlace: false, isDisabled: isDisabled)
                             },
-                            deleteAction: (!isEditing || isMainTab) ? nil : { [weak self] in
+                            deleteAction: (!isEditing || isMainTab || isBuiltinArchiveTab) ? nil : { [weak self] in
                                 guard let self else {
                                     return
                                 }
@@ -1841,6 +1851,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
                                     self.controller?.askForFilterRemoval(id: id)
                                 }
                             },
+                            accessibilityLabel: title.text,
                             accessibilityValue: accessibilityValue,
                             deleteAccessibilityLabel: self.presentationData.strings.Common_Delete,
                             contextAccessibilityLabel: self.presentationData.strings.Common_More

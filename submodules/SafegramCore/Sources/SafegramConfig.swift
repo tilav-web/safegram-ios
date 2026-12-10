@@ -81,11 +81,11 @@ public final class SafegramConfig {
             "editHistory": false,
             "saveViewOnce": false,
             "confirmVoiceVideo": true,
-            "photoScamScan": true,
+            "photoScamScan": false,
             "antiFakeBanking": true,
             "magicBytesScan": true,
             "iosProfileShield": true,
-            "apkForwardGuard": true,
+            "apkForwardGuard": false,
             "downloadBoosterMode": SafegramDownloadBoosterMode.normal.rawValue,
             "voiceToTextEnabled": true,
             "threatHighDeleteMode": SafegramThreatDeleteMode.localSanitize.rawValue,
@@ -258,8 +258,28 @@ public final class SafegramConfig {
         set { defaults.set(newValue, forKey: "threatHighAlert"); notifyUpdated() }
     }
 
+    public func hasProvisionedDefaultFolders(userId: Int64) -> Bool {
+        guard userId != 0 else { return false }
+        return defaults.bool(forKey: "defaultFoldersProvisioned_\(userId)")
+    }
+
+    public func setProvisionedDefaultFolders(userId: Int64, provisioned: Bool) {
+        guard userId != 0 else { return }
+        defaults.set(provisioned, forKey: "defaultFoldersProvisioned_\(userId)")
+    }
+
+    public var appLanguageCode: String? {
+        get { defaults.string(forKey: "appLanguageCode") }
+        set {
+            if let value = newValue, !value.isEmpty {
+                defaults.set(value, forKey: "appLanguageCode")
+            }
+        }
+    }
+
     public static func currentAppLanguage(preferredCode: String? = nil) -> String {
-        let raw = (preferredCode ?? Locale.preferredLanguages.first ?? "uz").lowercased()
+        let candidate = preferredCode ?? SafegramConfig.shared.appLanguageCode ?? Locale.preferredLanguages.first ?? "uz"
+        let raw = candidate.lowercased()
         if raw.hasPrefix("ru") { return "ru" }
         if raw.hasPrefix("en") { return "en" }
         return "uz"

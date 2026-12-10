@@ -83,9 +83,9 @@ private enum SafegramLensEntry: ItemListNodeEntry {
         case let .entityRow(_, _, entity):
             let badge: String
             switch entity.kind {
-            case .bankCard: badge = "💳 \(entity.bankName ?? entity.cardSystem ?? "Card")"
-            case .phone: badge = "📞 Call"
-            case .url: badge = entity.isDangerous ? "⚠️ Phishing" : "🌐 Open"
+            case .bankCard: badge = "💳 \(entity.bankName ?? entity.cardSystem ?? SafegramConfig.tr(uz: "Karta", ru: "Карта", en: "Card"))"
+            case .phone: badge = SafegramConfig.tr(uz: "📞 Qo'ng'iroq", ru: "📞 Позвонить", en: "📞 Call")
+            case .url: badge = entity.isDangerous ? SafegramConfig.tr(uz: "⚠️ Fishing", ru: "⚠️ Фишинг", en: "⚠️ Phishing") : SafegramConfig.tr(uz: "🌐 Ochish", ru: "🌐 Открыть", en: "🌐 Open")
             case .username: badge = "💬 Safegram"
             case .email: badge = "✉️ Email"
             }
@@ -265,11 +265,6 @@ public func makeSafegramPhotoLensController(
         if snap.isLoading {
             entries.append(.infoText(1, .status, theme, SafegramConfig.tr(uz: "🔍 Apple Vision oflayn tahlil qilmoqda...", ru: "🔍 Анализ фото через Apple Vision...", en: "🔍 Scanning photo on-device with Apple Vision...", lang: lang)))
         } else {
-            if snap.scamResult.isScam {
-                entries.append(.header(2, .status, theme, SafegramConfig.tr(uz: "⚠️ FIRIBGARLIK OGOHLANTIRISHI", ru: "⚠️ ОБНАРУЖЕН СКАМ", en: "⚠️ SCAM ALERT", lang: lang)))
-                entries.append(.infoText(3, .status, theme, snap.scamResult.formatAlertMessage(lang: lang)))
-            }
-
             if !snap.entities.isEmpty {
                 entries.append(.header(10, .entities, theme, SafegramConfig.tr(uz: "AQLLI TUGMALAR (SMART CHIPS)", ru: "УМНЫЕ ДЕЙСТВИЯ", en: "SMART ENTITIES", lang: lang)))
                 for (idx, entity) in snap.entities.enumerated() {

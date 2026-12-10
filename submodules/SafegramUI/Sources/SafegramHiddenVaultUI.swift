@@ -152,7 +152,7 @@ private func presentNativeTextPrompt(
         tf.isSecureTextEntry = isSecure
         tf.text = initialText
     }
-    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: nil))
+    alert.addAction(UIAlertAction(title: SafegramConfig.tr(uz: "Bekor qilish", ru: "Отмена", en: "Cancel"), style: .cancel, handler: nil))
     alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in
         let val = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !val.isEmpty {
@@ -185,7 +185,7 @@ public func makeSafegramHiddenSettingsController(
                 from: hostViewControllerImpl?(),
                 title: SafegramConfig.tr(uz: "Asosiy Seyf Paroli", ru: "Основной код сейфа", en: "Vault Passcode", lang: lang),
                 message: SafegramConfig.tr(uz: "Kamida 4 belgi kiriting (chat qidiruv satriga yozib seyfni ochasiz):", ru: "Введите минимум 4 символа (введите в поиске чатов для открытия сейфа):", en: "Enter at least 4 characters (type in chat search bar to open vault):", lang: lang),
-                placeholder: "4-64 chars",
+                placeholder: SafegramConfig.tr(uz: "Kamida 4 belgi", ru: "Минимум 4 символа", en: "4-64 chars", lang: lang),
                 isSecure: true
             ) { code in
                 if code.count >= 4 {
@@ -200,7 +200,7 @@ public func makeSafegramHiddenSettingsController(
                 from: hostViewControllerImpl?(),
                 title: SafegramConfig.tr(uz: "Soxta Parol (Decoy)", ru: "Ложный пароль (Decoy)", en: "Decoy Passcode", lang: lang),
                 message: SafegramConfig.tr(uz: "Asosiy paroldan farqli parol kiriting. Majburlashda bo'sh seyf ochiladi:", ru: "Введите пароль, отличный от основного. При принуждении откроет пустой сейф:", en: "Enter a passcode different from your real one to open an empty decoy vault:", lang: lang),
-                placeholder: "Decoy code",
+                placeholder: SafegramConfig.tr(uz: "Soxta parol", ru: "Ложный пароль", en: "Decoy code", lang: lang),
                 isSecure: true
             ) { code in
                 if code.count >= 4 {
@@ -245,7 +245,7 @@ public func makeSafegramHiddenSettingsController(
                 from: hostViewControllerImpl?(),
                 title: SafegramConfig.tr(uz: "Niqoblangan bildirishnoma matni", ru: "Текст маскированного уведомления", en: "Disguised Notification Body", lang: lang),
                 message: SafegramConfig.tr(uz: "Yashirin chatdan xabar kelganda chiqadigan neytral yozuv:", ru: "Нейтральный текст при сообщении из скрытого чата:", en: "Neutral text shown when a hidden chat receives a message:", lang: lang),
-                placeholder: "Sinxronizatsiya yakunlandi",
+                placeholder: SafegramConfig.tr(uz: "Sinxronizatsiya yakunlandi", ru: "Синхронизация завершена", en: "Sync completed", lang: lang),
                 isSecure: false,
                 initialText: SafegramHiddenChatsManager.shared.disguisedNotificationBody
             ) { text in

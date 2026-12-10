@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import SwiftSignalKit
+import AppBundle
 import AsyncDisplayKit
 import Display
 import TelegramCore
@@ -74,6 +76,8 @@ private final class ItemNode: ASDisplayNode {
     private let shortTitleContainer: ASDisplayNode
     private let shortTitleNode: ImmediateTextNodeWithEntities
     private let shortTitleActiveNode: ImmediateTextNodeWithEntities
+    private let iconNode: ASImageNode
+    private let iconActiveNode: ASImageNode
     private let badgeContainerNode: ASDisplayNode
     private let badgeTextNode: ImmediateTextNode
     private let badgeBackgroundActiveNode: ASImageNode
@@ -91,6 +95,7 @@ private final class ItemNode: ASDisplayNode {
     
     private var theme: PresentationTheme?
     private var currentTitle: (ChatFolderTitle, ChatFolderTitle)?
+    private var currentIconName: String?
     
     private var pointerInteraction: PointerInteraction?
     
@@ -135,6 +140,17 @@ private final class ItemNode: ASDisplayNode {
         self.shortTitleActiveNode.alpha = 0.0
         self.shortTitleActiveNode.resetEmojiToFirstFrameAutomatically = true
         
+        self.iconNode = ASImageNode()
+        self.iconNode.displaysAsynchronously = false
+        self.iconNode.contentMode = .scaleAspectFit
+        self.iconNode.isHidden = true
+        
+        self.iconActiveNode = ASImageNode()
+        self.iconActiveNode.displaysAsynchronously = false
+        self.iconActiveNode.contentMode = .scaleAspectFit
+        self.iconActiveNode.alpha = 0.0
+        self.iconActiveNode.isHidden = true
+        
         self.badgeContainerNode = ASDisplayNode()
         
         self.badgeTextNode = ImmediateTextNode()
@@ -159,6 +175,8 @@ private final class ItemNode: ASDisplayNode {
         self.extractedContainerNode.contentNode.addSubnode(self.shortTitleContainer)
         self.shortTitleContainer.addSubnode(self.shortTitleNode)
         self.shortTitleContainer.addSubnode(self.shortTitleActiveNode)
+        self.extractedContainerNode.contentNode.addSubnode(self.iconNode)
+        self.extractedContainerNode.contentNode.addSubnode(self.iconActiveNode)
         self.badgeContainerNode.addSubnode(self.badgeBackgroundInactiveNode)
         self.badgeContainerNode.addSubnode(self.badgeBackgroundActiveNode)
         self.badgeContainerNode.addSubnode(self.badgeTextNode)
@@ -205,7 +223,7 @@ private final class ItemNode: ASDisplayNode {
         self.pressed(self.isDisabled)
     }
     
-    func updateText(strings: PresentationStrings, title: ChatFolderTitle, shortTitle: ChatFolderTitle, unreadCount: Int, unreadHasUnmuted: Bool, isNoFilter: Bool, selectionFraction: CGFloat, isEditing: Bool, isReordering: Bool, canReorderAllChats: Bool, isDisabled: Bool, presentationData: PresentationData, transition: ContainedViewLayoutTransition) {
+    func updateText(strings: PresentationStrings, title: ChatFolderTitle, shortTitle: ChatFolderTitle, iconName: String?, unreadCount: Int, unreadHasUnmuted: Bool, isNoFilter: Bool, selectionFraction: CGFloat, isEditing: Bool, isReordering: Bool, canReorderAllChats: Bool, isDisabled: Bool, presentationData: PresentationData, transition: ContainedViewLayoutTransition) {
         self.isEditing = isEditing
         self.isDisabled = isDisabled
         
@@ -218,6 +236,9 @@ private final class ItemNode: ASDisplayNode {
             
             themeUpdated = true
         }
+        
+        let iconUpdated = self.currentIconName != iconName
+        self.currentIconName = iconName
         
         var titleUpdated = false
         if self.currentTitle?.0 != title || self.currentTitle?.1 != shortTitle {
@@ -277,10 +298,31 @@ private final class ItemNode: ASDisplayNode {
         let selectionAlpha: CGFloat = selectionFraction * selectionFraction
         let deselectionAlpha: CGFloat = isDisabled ? 0.5 : 1.0// - selectionFraction
         
-        transition.updateAlpha(node: self.titleNode, alpha: deselectionAlpha)
-        transition.updateAlpha(node: self.titleActiveNode, alpha: selectionAlpha)
-        transition.updateAlpha(node: self.shortTitleNode, alpha: deselectionAlpha)
-        transition.updateAlpha(node: self.shortTitleActiveNode, alpha: selectionAlpha)
+        if let iconName = iconName {
+            self.titleContainer.isHidden = true
+            self.shortTitleContainer.isHidden = true
+            self.iconNode.isHidden = false
+            self.iconActiveNode.isHidden = false
+            
+            if themeUpdated || iconUpdated {
+                let baseImage = UIImage(bundleImageName: iconName)
+                self.iconNode.image = generateTintedImage(image: baseImage, color: presentationData.theme.chat.inputPanel.panelControlColor)
+                self.iconActiveNode.image = generateTintedImage(image: baseImage, color: presentationData.theme.list.itemAccentColor)
+            }
+            
+            transition.updateAlpha(node: self.iconNode, alpha: isDisabled ? 0.45 : max(0.0, 1.0 - selectionAlpha))
+            transition.updateAlpha(node: self.iconActiveNode, alpha: isDisabled ? 0.0 : selectionAlpha)
+        } else {
+            self.titleContainer.isHidden = false
+            self.shortTitleContainer.isHidden = false
+            self.iconNode.isHidden = true
+            self.iconActiveNode.isHidden = true
+            
+            transition.updateAlpha(node: self.titleNode, alpha: deselectionAlpha)
+            transition.updateAlpha(node: self.titleActiveNode, alpha: selectionAlpha)
+            transition.updateAlpha(node: self.shortTitleNode, alpha: deselectionAlpha)
+            transition.updateAlpha(node: self.shortTitleActiveNode, alpha: selectionAlpha)
+        }
         
         let titleArguments = TextNodeWithEntities.Arguments(
             context: self.context,
@@ -334,6 +376,43 @@ private final class ItemNode: ASDisplayNode {
     }
     
     func updateLayout(height: CGFloat, transition: ContainedViewLayoutTransition) -> (width: CGFloat, shortWidth: CGFloat) {
+        if self.currentIconName != nil {
+            let iconSize = CGSize(width: 24.0, height: 24.0)
+            let iconFrame = CGRect(origin: CGPoint(x: 0.0, y: floor((height - iconSize.height) / 2.0)), size: iconSize)
+            self.iconNode.frame = iconFrame
+            self.iconActiveNode.frame = iconFrame
+            
+            if let deleteButtonNode = self.deleteButtonNode {
+                if let theme = self.theme {
+                    let deleteButtonSize = deleteButtonNode.update(theme: theme)
+                    deleteButtonNode.frame = CGRect(origin: CGPoint(x: -deleteButtonSize.width + 3.0, y: 5.0), size: deleteButtonSize)
+                }
+            }
+            
+            let badgeSize = self.badgeTextNode.updateLayout(CGSize(width: 200.0, height: .greatestFiniteMagnitude))
+            let badgeInset: CGFloat = 4.0
+            let badgeBackgroundFrame = CGRect(origin: CGPoint(x: iconSize.width + 4.0, y: floor((height - 18.0) / 2.0)), size: CGSize(width: max(18.0, badgeSize.width + badgeInset * 2.0), height: 18.0))
+            self.badgeContainerNode.frame = badgeBackgroundFrame
+            self.badgeBackgroundActiveNode.frame = CGRect(origin: CGPoint(), size: badgeBackgroundFrame.size)
+            self.badgeBackgroundInactiveNode.frame = CGRect(origin: CGPoint(), size: badgeBackgroundFrame.size)
+            self.badgeTextNode.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((badgeBackgroundFrame.width - badgeSize.width) / 2.0), y: floor((badgeBackgroundFrame.height - badgeSize.height) / 2.0)), size: badgeSize)
+            
+            let width: CGFloat
+            if self.unreadCount == 0 || self.isReordering || self.isEditing || self.isDisabled {
+                if !self.isReordering {
+                    self.badgeContainerNode.alpha = 0.0
+                }
+                width = iconSize.width
+            } else {
+                if !self.isReordering {
+                    self.badgeContainerNode.alpha = 1.0
+                }
+                width = badgeBackgroundFrame.maxX
+            }
+            
+            return (width, width)
+        }
+        
         let titleSize = self.titleNode.updateLayout(CGSize(width: 160.0, height: .greatestFiniteMagnitude))
         let _ = self.titleActiveNode.updateLayout(CGSize(width: 160.0, height: .greatestFiniteMagnitude))
         let titleFrame = CGRect(origin: CGPoint(x: -self.titleNode.insets.left, y: floor((height - titleSize.height) / 2.0)), size: titleSize)
@@ -380,8 +459,10 @@ private final class ItemNode: ASDisplayNode {
     }
     
     func updateArea(size: CGSize, sideInset: CGFloat, useShortTitle: Bool, transition: ContainedViewLayoutTransition) {
-        transition.updateAlpha(node: self.titleContainer, alpha: useShortTitle ? 0.0 : 1.0)
-        transition.updateAlpha(node: self.shortTitleContainer, alpha: useShortTitle ? 1.0 : 0.0)
+        if self.currentIconName == nil {
+            transition.updateAlpha(node: self.titleContainer, alpha: useShortTitle ? 0.0 : 1.0)
+            transition.updateAlpha(node: self.shortTitleContainer, alpha: useShortTitle ? 1.0 : 0.0)
+        }
         
         self.buttonNode.frame = CGRect(origin: CGPoint(x: -sideInset, y: 0.0), size: CGSize(width: size.width + sideInset * 2.0, height: size.height))
                 
@@ -482,6 +563,47 @@ public enum ChatListFilterTabEntry: Equatable {
     }
 }
 
+public func safegramChatListTabIconName(entry: ChatListFilterTabEntry, filter: ChatListFilter?) -> String? {
+    switch entry {
+    case .all:
+        return "Chat List/Filters/Chats"
+    case let .filter(id, text, _):
+        if id == -201 {
+            return "Chat List/Filters/User"
+        } else if id == -202 {
+            return "Chat List/Filters/Group"
+        } else if id == -203 {
+            return "Chat List/Filters/Channel"
+        } else if id == -204 {
+            return "Chat List/Filters/Bot"
+        }
+        if let filter = filter, case let .filter(_, _, _, data) = filter {
+            let categories = data.categories
+            if categories == [.contacts, .nonContacts] || categories == [.contacts] || categories == [.nonContacts] {
+                return "Chat List/Filters/User"
+            } else if categories == [.groups] {
+                return "Chat List/Filters/Group"
+            } else if categories == [.channels] {
+                return "Chat List/Filters/Channel"
+            } else if categories == [.bots] {
+                return "Chat List/Filters/Bot"
+            }
+            return nil
+        }
+        let lowered = text.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lowered == "shaxsiy" || lowered == "personal" || lowered == "личные" || lowered == "users" || lowered == "people" || lowered == "odamlar" {
+            return "Chat List/Filters/User"
+        } else if lowered == "guruhlar" || lowered == "groups" || lowered == "группы" {
+            return "Chat List/Filters/Group"
+        } else if lowered == "kanallar" || lowered == "channels" || lowered == "каналы" {
+            return "Chat List/Filters/Channel"
+        } else if lowered == "botlar" || lowered == "bots" || lowered == "боты" {
+            return "Chat List/Filters/Bot"
+        }
+        return nil
+    }
+}
+
 public final class ChatListFilterTabContainerNode: ASDisplayNode {
     private let context: AccountContext
     private let backgroundContainerView: GlassBackgroundContainerView
@@ -505,6 +627,8 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
     private lazy var hapticFeedback = { HapticFeedback() }()
     
     private var currentParams: (size: CGSize, sideInset: CGFloat, filters: [ChatListFilterTabEntry], selectedFilter: ChatListFilterTabEntryId?, isReordering: Bool, isEditing: Bool, canReorderAllChats: Bool, filtersLimit: Int32?, transitionFraction: CGFloat, presentationData: PresentationData)?
+    private var filterCategoriesById: [Int32: ChatListFilterPeerCategories] = [:]
+    private var filtersDisposable: Disposable?
     
     public var reorderedFilterIds: [Int32]? {
         return self.reorderedItemIds.flatMap {
@@ -684,6 +808,60 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
         self.reorderingGesture = reorderingGesture
         self.view.addGestureRecognizer(reorderingGesture)
         reorderingGesture.isEnabled = false
+        
+        self.filtersDisposable = (context.engine.peers.updatedChatListFilters()
+        |> deliverOnMainQueue).start(next: { [weak self] filters in
+            guard let strongSelf = self else {
+                return
+            }
+            var updated: [Int32: ChatListFilterPeerCategories] = [:]
+            for filter in filters {
+                if case let .filter(id, _, _, data) = filter {
+                    updated[id] = data.categories
+                }
+            }
+            if strongSelf.filterCategoriesById != updated {
+                strongSelf.filterCategoriesById = updated
+                if let (size, sideInset, currentFilters, selectedFilter, isReordering, isEditing, canReorderAllChats, filtersLimit, transitionFraction, presentationData) = strongSelf.currentParams {
+                    strongSelf.update(size: size, sideInset: sideInset, filters: currentFilters, selectedFilter: selectedFilter, isReordering: isReordering, isEditing: isEditing, canReorderAllChats: canReorderAllChats, filtersLimit: filtersLimit, transitionFraction: transitionFraction, presentationData: presentationData, transition: .immediate)
+                }
+            }
+        })
+    }
+    
+    deinit {
+        self.filtersDisposable?.dispose()
+    }
+    
+    private func safegramIconName(for entry: ChatListFilterTabEntry) -> String? {
+        switch entry {
+        case .all:
+            return "Chat List/Filters/Chats"
+        case let .filter(id, text, _):
+            if let categories = self.filterCategoriesById[id] {
+                if categories == [.contacts, .nonContacts] || categories == [.contacts] || categories == [.nonContacts] {
+                    return "Chat List/Filters/User"
+                } else if categories == [.groups] {
+                    return "Chat List/Filters/Group"
+                } else if categories == [.channels] {
+                    return "Chat List/Filters/Channel"
+                } else if categories == [.bots] {
+                    return "Chat List/Filters/Bot"
+                }
+                return nil
+            }
+            let lowered = text.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if lowered == "shaxsiy" || lowered == "personal" || lowered == "личные" || lowered == "users" || lowered == "people" || lowered == "odamlar" {
+                return "Chat List/Filters/User"
+            } else if lowered == "guruhlar" || lowered == "groups" || lowered == "группы" {
+                return "Chat List/Filters/Group"
+            } else if lowered == "kanallar" || lowered == "channels" || lowered == "каналы" {
+                return "Chat List/Filters/Channel"
+            } else if lowered == "botlar" || lowered == "bots" || lowered == "боты" {
+                return "Chat List/Filters/Bot"
+            }
+            return nil
+        }
     }
     
     private var previousSelectedAbsFrame: CGRect?
@@ -829,7 +1007,8 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
                 selectionFraction = 0.0
             }
             
-            itemNode.updateText(strings: presentationData.strings, title: filter.title(strings: presentationData.strings), shortTitle: i == 0 ? filter.shortTitle(strings: presentationData.strings) : filter.title(strings: presentationData.strings), unreadCount: unreadCount, unreadHasUnmuted: unreadHasUnmuted, isNoFilter: isNoFilter, selectionFraction: selectionFraction, isEditing: isEditing, isReordering: isReordering, canReorderAllChats: canReorderAllChats, isDisabled: isDisabled, presentationData: presentationData, transition: itemNodeTransition)
+            let iconName = self.safegramIconName(for: filter)
+            itemNode.updateText(strings: presentationData.strings, title: filter.title(strings: presentationData.strings), shortTitle: i == 0 ? filter.shortTitle(strings: presentationData.strings) : filter.title(strings: presentationData.strings), iconName: iconName, unreadCount: unreadCount, unreadHasUnmuted: unreadHasUnmuted, isNoFilter: isNoFilter, selectionFraction: selectionFraction, isEditing: isEditing, isReordering: isReordering, canReorderAllChats: canReorderAllChats, isDisabled: isDisabled, presentationData: presentationData, transition: itemNodeTransition)
         }
         var removeKeys: [ChatListFilterTabEntryId] = []
         for (id, _) in self.itemNodes {
@@ -878,8 +1057,7 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
         
         let minSpacing: CGFloat = 26.0
         
-        let resolvedSideInset: CGFloat = 14.0
-        var leftOffset: CGFloat = resolvedSideInset
+        var resolvedSideInset: CGFloat = 14.0
         
         var longTitlesWidth: CGFloat = resolvedSideInset
         for i in 0 ..< tabSizes.count {
@@ -891,6 +1069,18 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
         }
         longTitlesWidth += resolvedSideInset
         let useShortTitles = longTitlesWidth > backgroundSize.width
+        
+        var effectiveSpacing: CGFloat = minSpacing
+        if !useShortTitles && tabSizes.count >= 2 {
+            let balancedSideInset: CGFloat = 22.0
+            let availableForSpacing = backgroundSize.width - balancedSideInset * 2.0 - totalRawTabSize
+            let candidateSpacing = min(56.0, floor(availableForSpacing / CGFloat(tabSizes.count - 1)))
+            if candidateSpacing >= minSpacing {
+                resolvedSideInset = balancedSideInset
+                effectiveSpacing = candidateSpacing
+            }
+        }
+        var leftOffset: CGFloat = resolvedSideInset
         
         for i in 0 ..< tabSizes.count {
             let (itemId, paneNodeLongSize, paneNodeShortSize, paneNode, wasAdded) = tabSizes[i]
@@ -919,14 +1109,14 @@ public final class ChatListFilterTabContainerNode: ASDisplayNode {
                     itemNodeTransition.updateFrameAdditive(node: paneNode, frame: paneFrame)
                 }
             }
-            paneNode.updateArea(size: paneFrame.size, sideInset: minSpacing / 2.0, useShortTitle: useShortTitle, transition: itemNodeTransition)
-            paneNode.hitTestSlop = UIEdgeInsets(top: 0.0, left: -minSpacing / 2.0, bottom: 0.0, right: -minSpacing / 2.0)
+            paneNode.updateArea(size: paneFrame.size, sideInset: effectiveSpacing / 2.0, useShortTitle: useShortTitle, transition: itemNodeTransition)
+            paneNode.hitTestSlop = UIEdgeInsets(top: 0.0, left: -effectiveSpacing / 2.0, bottom: 0.0, right: -effectiveSpacing / 2.0)
             
             selectionFrames.append(paneFrame)
             
-            leftOffset += paneNodeSize.width + minSpacing
+            leftOffset += paneNodeSize.width + effectiveSpacing
         }
-        leftOffset -= minSpacing
+        leftOffset -= effectiveSpacing
         leftOffset += resolvedSideInset
         
         self.scrollNode.view.contentSize = CGSize(width: leftOffset, height: backgroundSize.height)

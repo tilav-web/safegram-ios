@@ -332,10 +332,10 @@ public func customizeDefaultDarkPresentationTheme(theme: PresentationTheme, edit
 }
 
 public let defaultDarkWallpaperGradientColors: [UIColor] = [
-    UIColor(rgb: 0x0D1117),
-    UIColor(rgb: 0x0E2A22),
-    UIColor(rgb: 0x0A1F1A),
-    UIColor(rgb: 0x12382D)
+    UIColor(rgb: 0x11241E),
+    UIColor(rgb: 0x0D181B),
+    UIColor(rgb: 0x163128),
+    UIColor(rgb: 0x0E1F1C)
 ]
 
 public func makeDefaultDarkPresentationTheme(extendingThemeReference: PresentationThemeReference? = nil, preview: Bool) -> PresentationTheme {
@@ -736,7 +736,7 @@ public func makeDefaultDarkPresentationTheme(extendingThemeReference: Presentati
         badgeTextColor: UIColor(rgb: 0xffffff)
     )
 
-    let defaultPatternWallpaper: TelegramWallpaper = defaultBuiltinWallpaper(data: .default, colors: defaultDarkWallpaperGradientColors.map(\.rgb), intensity: -34)
+    let defaultPatternWallpaper: TelegramWallpaper = defaultBuiltinWallpaper(data: .default, colors: defaultDarkWallpaperGradientColors.map(\.rgb), intensity: 38)
     
     let chat = PresentationThemeChat(
         defaultWallpaper: defaultPatternWallpaper,

@@ -608,7 +608,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
         }
         
-        if case .chatList(.root) = self.location {
+        switch self.location {
+        case .chatList(.root), .chatList(.archive):
             self.chatListDisplayNode.mainContainerNode.unreadOnlyBecameEmpty = { [weak self] in
                 self?.setIsUnreadOnly(false)
             }
@@ -632,6 +633,8 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                 }
             }
             self.reloadFilters()
+        default:
+            break
         }
         
         self.storiesPostingAvailabilityDisposable = (self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ApplicationSpecificPreference(key: PreferencesKeys.appConfiguration))
@@ -825,6 +828,12 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     }
     
     func tabContextGesture(id: Int32?, sourceNode: ContextExtractedContentContainingNode?, sourceView: ContextExtractedContentContainingView?, gesture: ContextGesture?, keepInPlace: Bool, isDisabled: Bool) {
+        if case .chatList(.archive) = self.location {
+            return
+        }
+        if let id = id, id < 0 {
+            return
+        }
         let context = self.context
         let filterPeersAreMuted: Signal<(areMuted: Bool, peerIds: [EnginePeer.Id])?, NoError> = chatListFolderPeersMuteState(context: context, filterId: id)
         
@@ -3977,12 +3986,58 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
             
             var resolvedItems = filterItems
+            var isArchiveMode = false
+            var archiveFilters: [ChatListContainerNodeFilter] = []
             if case .chatList(.root) = strongSelf.location {
+            } else if case .chatList(.archive) = strongSelf.location {
+                isArchiveMode = true
+                let langCode = strongSelf.presentationData.strings.baseLanguageCode.lowercased()
+                let archiveSpecs: [(Int32, String, ChatListFilterPeerCategories)]
+                if langCode.hasPrefix("uz") {
+                    archiveSpecs = [
+                        (-201, "Shaxsiy", [.contacts, .nonContacts]),
+                        (-202, "Guruhlar", [.groups]),
+                        (-203, "Kanallar", [.channels]),
+                        (-204, "Botlar", [.bots])
+                    ]
+                } else if langCode.hasPrefix("ru") {
+                    archiveSpecs = [
+                        (-201, "Личные", [.contacts, .nonContacts]),
+                        (-202, "Группы", [.groups]),
+                        (-203, "Каналы", [.channels]),
+                        (-204, "Боты", [.bots])
+                    ]
+                } else {
+                    archiveSpecs = [
+                        (-201, "Personal", [.contacts, .nonContacts]),
+                        (-202, "Groups", [.groups]),
+                        (-203, "Channels", [.channels]),
+                        (-204, "Bots", [.bots])
+                    ]
+                }
+                resolvedItems = [.all(unreadCount: 0)]
+                archiveFilters = [.all]
+                for (aid, name, cats) in archiveSpecs {
+                    let title = ChatFolderTitle(text: name, entities: [], enableAnimations: false)
+                    resolvedItems.append(.filter(id: aid, text: title, unread: ChatListFilterTabEntryUnreadCount(value: 0, hasUnmuted: false)))
+                    let data = ChatListFilterData(
+                        isShared: false,
+                        hasSharedLinks: false,
+                        categories: cats,
+                        excludeMuted: false,
+                        excludeRead: false,
+                        excludeArchived: true,
+                        includePeers: ChatListFilterIncludePeers(),
+                        excludePeers: [],
+                        color: nil
+                    )
+                    archiveFilters.append(.filter(.filter(id: aid, title: title, emoticon: nil, data: data)))
+                }
             } else {
                 resolvedItems = []
             }
             
-            let firstItem = countAndFilterItems.1.first?.0 ?? .allChats
+            let firstItem = isArchiveMode ? ChatListFilter.allChats : (countAndFilterItems.1.first?.0 ?? .allChats)
             let firstItemEntryId: ChatListFilterTabEntryId
             switch firstItem {
                 case .allChats:
@@ -4013,25 +4068,29 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     selectedEntryId = .all
                 }
             }
-            let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
+            let filtersLimit = (isArchiveMode || isPremium != false) ? nil : limits.maxFoldersCount
             strongSelf.tabContainerData = (resolvedItems, false, filtersLimit)
             var availableFilters: [ChatListContainerNodeFilter] = []
-            var hasAllChats = false
-            for item in items {
-                switch item.0 {
-                    case .allChats:
-                        hasAllChats = true
-                        if let isPremium = isPremium, !isPremium && availableFilters.count > 0 {
-                            availableFilters.insert(.all, at: 0)
-                        } else {
-                            availableFilters.append(.all)
-                        }
-                    case .filter:
-                        availableFilters.append(.filter(item.0))
+            if isArchiveMode {
+                availableFilters = archiveFilters
+            } else {
+                var hasAllChats = false
+                for item in items {
+                    switch item.0 {
+                        case .allChats:
+                            hasAllChats = true
+                            if let isPremium = isPremium, !isPremium && availableFilters.count > 0 {
+                                availableFilters.insert(.all, at: 0)
+                            } else {
+                                availableFilters.append(.all)
+                            }
+                        case .filter:
+                            availableFilters.append(.filter(item.0))
+                    }
                 }
-            }
-            if !hasAllChats {
-                availableFilters.insert(.all, at: 0)
+                if !hasAllChats {
+                    availableFilters.insert(.all, at: 0)
+                }
             }
             strongSelf.chatListDisplayNode.mainContainerNode.updateAvailableFilters(availableFilters, limit: filtersLimit)
             

@@ -64,25 +64,6 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                 params.present(alert, nil, .window(.root))
                 return true
             }
-        } else if let image = media as? TelegramMediaImage, SafegramConfig.shared.isPhotoScamScanEnabled {
-            if let rep = image.representations.last,
-               let path = params.context.account.postbox.mediaBox.completedResourcePath(rep.resource),
-               let imgData = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
-                SafegramPhotoShield.shared.analyzeImageData(imgData) { scamResult, _, _ in
-                    guard scamResult.isScam else { return }
-                    DispatchQueue.main.async {
-                        let alert = textAlertController(
-                            context: params.context,
-                            title: SafegramConfig.tr(uz: "⚠️ Safegram Rasm Tahlili", ru: "⚠️ Проверка фото Safegram", en: "⚠️ Safegram Photo Scam Alert", lang: lang),
-                            text: scamResult.formatAlertMessage(lang: lang),
-                            actions: [
-                                TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
-                            ]
-                        )
-                        params.present(alert, nil, .window(.root))
-                    }
-                }
-            }
         }
     }
 

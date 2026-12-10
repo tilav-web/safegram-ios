@@ -945,7 +945,7 @@ public func makeDefaultDarkTintedPresentationTheme(extendingThemeReference: Pres
     )
 
     let chat = PresentationThemeChat(
-        defaultWallpaper: defaultBuiltinWallpaper(data: .default, colors: [0x1b2836, 0x121a22, 0x1b2836, 0x121a22]),
+        defaultWallpaper: defaultBuiltinWallpaper(data: .default, colors: [0x152E26, 0x0F221C, 0x1A3A30, 0x10261F], intensity: 40),
         animateMessageColors: false,
         message: message,
         serviceMessage: serviceMessage,

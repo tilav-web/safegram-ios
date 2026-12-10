@@ -288,7 +288,7 @@ final class WebAppWebView: WKWebView {
         self.addSubview(banner)
 
         NSLayoutConstraint.activate([
-            banner.topAnchor.constraint(equalTo: self.safeAreaLayoutGuide.topAnchor, constant: 8.0),
+            banner.topAnchor.constraint(equalTo: self.safeAreaLayoutGuide.topAnchor, constant: 60.0),
             banner.leadingAnchor.constraint(equalTo: self.leadingAnchor, constant: 12.0),
             banner.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -12.0),
             label.topAnchor.constraint(equalTo: banner.topAnchor, constant: 10.0),
@@ -298,8 +298,11 @@ final class WebAppWebView: WKWebView {
         ])
         self.safegramOtpBannerView = banner
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak banner] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self, weak banner] in
             banner?.removeFromSuperview()
+            if self?.safegramOtpBannerView === banner {
+                self?.safegramOtpBannerView = nil
+            }
         }
     }
     

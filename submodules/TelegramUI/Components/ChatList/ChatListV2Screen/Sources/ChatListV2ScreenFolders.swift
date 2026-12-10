@@ -266,9 +266,12 @@ extension ChatListV2Screen {
                     }
                 }
                 let folderId = ChatListV2FolderId(entry.id)
+                let matchingFilter = folderId.filterId.flatMap { folders.filters[$0] }
+                let iconName = safegramChatListTabIconName(entry: entry, filter: matchingFilter)
+                let tabContent: HorizontalTabsComponent.Tab.Content = iconName.map { .icon($0) } ?? .title(title)
                 return HorizontalTabsComponent.Tab(
                     id: id,
-                    content: .title(title),
+                    content: tabContent,
                     badge: badge,
                     action: { [weak self] in
                         guard let self, let folders = self.shared.folders else {
@@ -291,6 +294,7 @@ extension ChatListV2Screen {
                             self?.askForFolderRemoval(id: filterId)
                         }
                     },
+                    accessibilityLabel: title.text,
                     accessibilityValue: accessibilityValue,
                     deleteAccessibilityLabel: presentationData.strings.Common_Delete,
                     contextAccessibilityLabel: presentationData.strings.Common_More

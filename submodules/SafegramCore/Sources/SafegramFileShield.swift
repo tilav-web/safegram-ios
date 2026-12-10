@@ -246,20 +246,25 @@ public final class SafegramFileShield {
         }
 
         if Self.hasDeceptiveDoubleExtension(normalizedName) {
-            return SafegramFileVerdict(
-                isHazardous: true,
-                blockOpenOnIos: true,
-                blockForwardToOthers: true,
-                severity: "HIGH",
-                kind: .maliciousDocument,
-                threatTitle: "Deceptive Double-Extension File",
-                localizedWarning: SafegramConfig.tr(
-                    uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
-                    ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",
-                    en: "DANGER! Deceptive double-extension file disguised as an image or document!",
-                    lang: lang
+            let isIosTarget = Self.iosNativeBlockExtensions.contains { normalizedName.hasSuffix($0) }
+                || Self.iosPackageExtensions.contains { normalizedName.hasSuffix($0) }
+                || Self.iosCertificateExtensions.contains { normalizedName.hasSuffix($0) }
+            if isIosTarget || SafegramConfig.shared.isApkForwardGuardEnabled {
+                return SafegramFileVerdict(
+                    isHazardous: true,
+                    blockOpenOnIos: isIosTarget,
+                    blockForwardToOthers: true,
+                    severity: isIosTarget ? "HIGH" : "MEDIUM",
+                    kind: .maliciousDocument,
+                    threatTitle: "Deceptive Double-Extension File",
+                    localizedWarning: SafegramConfig.tr(
+                        uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
+                        ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",
+                        en: "DANGER! Deceptive double-extension file disguised as an image or document!",
+                        lang: lang
+                    )
                 )
-            )
+            }
         }
 
         // 1. Check SHA-256 Blacklist first
@@ -372,9 +377,9 @@ public final class SafegramFileShield {
         if SafegramConfig.shared.isApkForwardGuardEnabled && (matchesCrossExt || matchesApkOrExeMagic || matchesApkMime) {
             return SafegramFileVerdict(
                 isHazardous: true,
-                blockOpenOnIos: true,
+                blockOpenOnIos: false,
                 blockForwardToOthers: true,
-                severity: "HIGH",
+                severity: "MEDIUM",
                 kind: .crossPlatformMalware,
                 threatTitle: "Android/Windows Malware (.APK / .EXE)",
                 localizedWarning: SafegramConfig.tr(
@@ -490,7 +495,7 @@ public final class SafegramFileShield {
         }
         if isZip {
             let lower = raw.lowercased()
-            let hiddenDanger = [".apk", ".exe", ".scr", ".bat", ".vbs", ".mobileconfig", ".ipa"]
+            let hiddenDanger = [".mobileconfig", ".mobileprovision", ".ipa"]
             for ext in hiddenDanger where lower.contains(ext) {
                 return ext
             }

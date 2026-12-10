@@ -24,10 +24,7 @@ private final class SafegramSettingsArguments {
     let toggleConfirmVoiceVideo: (Bool) -> Void
     let toggleVoiceToText: (Bool) -> Void
     let openDownloadBooster: () -> Void
-    let togglePhotoScam: (Bool) -> Void
     let toggleIosProfileShield: (Bool) -> Void
-    let toggleApkForwardGuard: (Bool) -> Void
-    let toggleThreatAutoBlock: (Bool) -> Void
     let openThreatActions: () -> Void
     let openHiddenVaultSettings: () -> Void
     let openChannel: () -> Void
@@ -47,10 +44,7 @@ private final class SafegramSettingsArguments {
         toggleConfirmVoiceVideo: @escaping (Bool) -> Void,
         toggleVoiceToText: @escaping (Bool) -> Void,
         openDownloadBooster: @escaping () -> Void,
-        togglePhotoScam: @escaping (Bool) -> Void,
         toggleIosProfileShield: @escaping (Bool) -> Void,
-        toggleApkForwardGuard: @escaping (Bool) -> Void,
-        toggleThreatAutoBlock: @escaping (Bool) -> Void,
         openThreatActions: @escaping () -> Void,
         openHiddenVaultSettings: @escaping () -> Void,
         openChannel: @escaping () -> Void
@@ -69,10 +63,7 @@ private final class SafegramSettingsArguments {
         self.toggleConfirmVoiceVideo = toggleConfirmVoiceVideo
         self.toggleVoiceToText = toggleVoiceToText
         self.openDownloadBooster = openDownloadBooster
-        self.togglePhotoScam = togglePhotoScam
         self.toggleIosProfileShield = toggleIosProfileShield
-        self.toggleApkForwardGuard = toggleApkForwardGuard
-        self.toggleThreatAutoBlock = toggleThreatAutoBlock
         self.openThreatActions = openThreatActions
         self.openHiddenVaultSettings = openHiddenVaultSettings
         self.openChannel = openChannel
@@ -89,10 +80,7 @@ private enum SafegramSettingsSection: Int32 {
 private enum SafegramSettingsEntry: ItemListNodeEntry {
     case securityHeader(PresentationTheme, String)
     case threatActions(PresentationTheme, String, String)
-    case threatAutoBlock(PresentationTheme, String, String, Bool)
     case iosProfileShield(PresentationTheme, String, String, Bool)
-    case apkForwardGuard(PresentationTheme, String, String, Bool)
-    case photoScamShield(PresentationTheme, String, String, Bool)
     case securityInfo(PresentationTheme, String)
 
     case ghostHeader(PresentationTheme, String)
@@ -120,7 +108,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .securityHeader, .threatActions, .threatAutoBlock, .iosProfileShield, .apkForwardGuard, .photoScamShield, .securityInfo:
+        case .securityHeader, .threatActions, .iosProfileShield, .securityInfo:
             return SafegramSettingsSection.security.rawValue
         case .ghostHeader, .ghostMaster, .hideRead, .autoReadOnReply, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
             return SafegramSettingsSection.ghost.rawValue
@@ -135,10 +123,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch self {
         case .securityHeader: return 1
         case .threatActions: return 2
-        case .threatAutoBlock: return 3
         case .iosProfileShield: return 4
-        case .apkForwardGuard: return 5
-        case .photoScamShield: return 6
         case .securityInfo: return 7
         case .ghostHeader: return 10
         case .ghostMaster: return 11
@@ -167,10 +152,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch (lhs, rhs) {
         case let (.securityHeader(t1, s1), .securityHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.threatActions(t1, s1, v1), .threatActions(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
-        case let (.threatAutoBlock(t1, s1, d1, b1), .threatAutoBlock(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.iosProfileShield(t1, s1, d1, b1), .iosProfileShield(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.apkForwardGuard(t1, s1, d1, b1), .apkForwardGuard(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.photoScamShield(t1, s1, d1, b1), .photoScamShield(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.securityInfo(t1, s1), .securityInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostHeader(t1, s1), .ghostHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostMaster(t1, s1, d1, b1), .ghostMaster(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -209,21 +191,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: value, sectionId: self.section, style: .blocks, action: {
                 arguments.openThreatActions()
             })
-        case let .threatAutoBlock(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleThreatAutoBlock(v)
-            })
         case let .iosProfileShield(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleIosProfileShield(v)
-            })
-        case let .apkForwardGuard(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleApkForwardGuard(v)
-            })
-        case let .photoScamShield(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.togglePhotoScam(v)
             })
         case let .securityInfo(_, text), let .ghostInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
@@ -310,29 +280,11 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
     case .none: modeLabel = SafegramConfig.tr(uz: "Ogohlantirish", ru: "Сигнал", en: "Alert only", lang: lang)
     }
     entries.append(.threatActions(theme, SafegramConfig.tr(uz: "Tahdid chorasi", ru: "Мера при угрозе", en: "Threat Action", lang: lang), modeLabel))
-    entries.append(.threatAutoBlock(
-        theme,
-        SafegramConfig.tr(uz: "Avtomatik bloklash", ru: "Авто-блокировка", en: "Auto-Block Sender", lang: lang),
-        SafegramConfig.tr(uz: "Xavfli fayl yoki fishing yuborganlarni darhol bloklaydi", ru: "Блокирует отправителя вирусов и фишинга", en: "Automatically block senders of malware or phishing", lang: lang),
-        cfg.isThreatAutoBlockSender
-    ))
     entries.append(.iosProfileShield(
         theme,
         SafegramConfig.tr(uz: "iOS profil himoyasi", ru: "Защита профилей iOS", en: "iOS Profile Shield", lang: lang),
         SafegramConfig.tr(uz: "Zararli .mobileconfig va MDM sertifikatlarini bloklaydi", ru: "Блокирует опасные .mobileconfig и MDM-профили", en: "Blocks dangerous .mobileconfig and MDM profiles", lang: lang),
         cfg.isIosProfileShieldEnabled
-    ))
-    entries.append(.apkForwardGuard(
-        theme,
-        SafegramConfig.tr(uz: "Virus fayllarni to'sish", ru: "Блок .APK / .EXE", en: "Malware Forward Guard", lang: lang),
-        SafegramConfig.tr(uz: "Shubhali .APK va .EXE fayllarni boshqalarga uzatishni to'sadi", ru: "Запрещает пересылку опасных .APK и .EXE файлов", en: "Prevents forwarding suspicious .APK and .EXE files", lang: lang),
-        cfg.isApkForwardGuardEnabled
-    ))
-    entries.append(.photoScamShield(
-        theme,
-        SafegramConfig.tr(uz: "Rasm OCR qalqoni", ru: "OCR-щит для фото", en: "Photo OCR Shield", lang: lang),
-        SafegramConfig.tr(uz: "Rasmdagi soxta jarima, fishing va karta firibgarligini aniqlaydi", ru: "Находит фейковые штрафы, фишинг и мошенничество на фото", en: "Scans photos on-device for phishing, fake fines & scams", lang: lang),
-        cfg.isPhotoScamScanEnabled
     ))
     entries.append(.securityInfo(theme, SafegramConfig.tr(
         uz: "777000 login kodlarini (matn va skrinshotda) o'g'irlashdan himoya va 5 soniyalik bank karta qalqoni doimiy faol.",
@@ -500,10 +452,7 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
             ])
             presentControllerImpl?(sheet)
         },
-        togglePhotoScam: { v in SafegramConfig.shared.isPhotoScamScanEnabled = v; bump() },
         toggleIosProfileShield: { v in SafegramConfig.shared.isIosProfileShieldEnabled = v; bump() },
-        toggleApkForwardGuard: { v in SafegramConfig.shared.isApkForwardGuardEnabled = v; bump() },
-        toggleThreatAutoBlock: { v in SafegramConfig.shared.isThreatAutoBlockSender = v; bump() },
         openThreatActions: {
             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
             let lang = presentationData.strings.baseLanguageCode
