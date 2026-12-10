@@ -40,7 +40,7 @@ public func safegramInjectServiceMessages(
             emojiStatus: nil,
             usernames: [],
             storiesHidden: nil,
-            nameColor: nil,
+            nameColor: .preset(.green),
             backgroundEmojiId: nil,
             profileColor: nil,
             profileBackgroundEmojiId: nil,
@@ -114,6 +114,62 @@ public func safegramInjectServiceMessages(
 
         if !storeMessages.isEmpty {
             let _ = transaction.addMessages(storeMessages, location: .UpperHistoryBlock)
+            transaction.updatePeerChatListInclusion(
+                safegramServicePeerId,
+                inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: nil)
+            )
         }
     }
+}
+
+/// Builds a synthetic `EngineStorySubscriptions.Item` for Safegram's official Stories bubble
+/// in the Chat List header so Safegram Stories appear alongside Telegram Stories on iOS.
+public func makeSafegramStorySubscriptionItem(
+    stories: [SafegramStoryItem],
+    profile: SafegramServiceProfile? = nil
+) -> EngineStorySubscriptions.Item {
+    let displayName: String
+    if let firstTitle = stories.first?.channelTitle.trimmingCharacters(in: .whitespacesAndNewlines), !firstTitle.isEmpty {
+        displayName = firstTitle
+    } else if let profName = profile?.name.trimmingCharacters(in: .whitespacesAndNewlines), !profName.isEmpty {
+        displayName = profName
+    } else {
+        displayName = "Safegram"
+    }
+
+    let serviceUser = TelegramUser(
+        id: safegramServicePeerId,
+        accessHash: nil,
+        firstName: displayName,
+        lastName: nil,
+        username: "safegram_service",
+        phone: profile?.phone ?? "+42888",
+        photo: [],
+        botInfo: nil,
+        restrictionInfo: nil,
+        flags: [.isSupport, .isVerified],
+        emojiStatus: nil,
+        usernames: [],
+        storiesHidden: nil,
+        nameColor: .preset(.green),
+        backgroundEmojiId: nil,
+        profileColor: nil,
+        profileBackgroundEmojiId: nil,
+        subscriberCount: nil,
+        verificationIconFileId: nil,
+        linkedCommunityId: nil
+    )
+
+    let unseenCount = stories.filter { !SafegramConfig.shared.isStoryViewed(id: $0.id) }.count
+    let hasUnseen = unseenCount > 0
+    return EngineStorySubscriptions.Item(
+        peer: EnginePeer(serviceUser),
+        hasUnseen: hasUnseen,
+        hasUnseenCloseFriends: false,
+        hasLiveItems: false,
+        hasPending: false,
+        storyCount: stories.count,
+        unseenCount: unseenCount,
+        lastTimestamp: Int32(Date().timeIntervalSince1970)
+    )
 }

@@ -300,9 +300,12 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     private var fixedStorySubscriptionOrder: [EnginePeer.Id] = []
     private(set) var orderedStorySubscriptions: EngineStorySubscriptions?
     private var displayedStoriesTooltip: Bool = false
+    private var safegramStoriesObserver: NSObjectProtocol?
     
     public var hasStorySubscriptions: Bool {
-        if let rawStorySubscriptions = self.rawStorySubscriptions, !rawStorySubscriptions.items.isEmpty {
+        if let orderedStorySubscriptions = self.orderedStorySubscriptions, !orderedStorySubscriptions.items.isEmpty {
+            return true
+        } else if let rawStorySubscriptions = self.rawStorySubscriptions, !rawStorySubscriptions.items.isEmpty {
             return true
         } else {
             return false
@@ -701,6 +704,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             disposable.dispose()
         }
         self.globalControlPanelsContextStateDisposable?.dispose()
+        if let safegramStoriesObserver = self.safegramStoriesObserver {
+            NotificationCenter.default.removeObserver(safegramStoriesObserver)
+        }
     }
     
     private func updateNavigationMetadata() {
@@ -775,15 +781,62 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         self.present(controller, in: .window(.root))
     }
     
+    private func buildSafegramMergedStorySubscriptions(from raw: EngineStorySubscriptions, applyFixedOrder: Bool) -> EngineStorySubscriptions {
+        var items: [EngineStorySubscriptions.Item] = []
+        if case .chatList(.root) = self.location {
+            let activeSafegramStories = SafegramSyncService.shared.getActiveStories()
+            if !activeSafegramStories.isEmpty {
+                items.append(makeSafegramStorySubscriptionItem(
+                    stories: activeSafegramStories,
+                    profile: SafegramSyncService.shared.getServiceProfile()
+                ))
+            }
+        }
+        if applyFixedOrder && self.shouldFixStorySubscriptionOrder {
+            for peerId in self.fixedStorySubscriptionOrder {
+                if peerId == safegramServicePeerId {
+                    continue
+                }
+                if let item = raw.items.first(where: { $0.peer.id == peerId }) {
+                    items.append(item)
+                }
+            }
+        }
+        for item in raw.items {
+            if !items.contains(where: { $0.peer.id == item.peer.id }) {
+                items.append(item)
+            }
+        }
+        return EngineStorySubscriptions(
+            accountItem: raw.accountItem,
+            items: items,
+            hasMoreToken: raw.hasMoreToken
+        )
+    }
+
+    private func presentSafegramStoriesViewer() {
+        let activeStories = SafegramSyncService.shared.getActiveStories()
+        guard !activeStories.isEmpty else {
+            return
+        }
+        let viewer = SafegramStoryViewerController(stories: activeStories)
+        var presenter: UIViewController = self.view.window?.rootViewController ?? self
+        while let presented = presenter.presentedViewController {
+            presenter = presented
+        }
+        presenter.present(viewer, animated: true, completion: nil)
+    }
+
     func allowAutomaticOrder() {
         if !self.shouldFixStorySubscriptionOrder {
             return
         }
             
         self.shouldFixStorySubscriptionOrder = false
-        self.fixedStorySubscriptionOrder = self.rawStorySubscriptions?.items.map(\.peer.id) ?? []
-        if self.orderedStorySubscriptions != self.rawStorySubscriptions {
-            self.orderedStorySubscriptions = self.rawStorySubscriptions
+        let updated = self.rawStorySubscriptions.map { self.buildSafegramMergedStorySubscriptions(from: $0, applyFixedOrder: false) }
+        self.fixedStorySubscriptionOrder = updated?.items.map(\.peer.id) ?? []
+        if self.orderedStorySubscriptions != updated {
+            self.orderedStorySubscriptions = updated
             
             // important not to cause a loop
             DispatchQueue.main.async { [weak self] in
@@ -2076,25 +2129,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     }
                     
                     self.rawStorySubscriptions = rawStorySubscriptions
-                    var items: [EngineStorySubscriptions.Item] = []
-                    if self.shouldFixStorySubscriptionOrder {
-                        for peerId in self.fixedStorySubscriptionOrder {
-                            if let item = rawStorySubscriptions.items.first(where: { $0.peer.id == peerId }) {
-                                items.append(item)
-                            }
-                        }
-                    }
-                    for item in rawStorySubscriptions.items {
-                        if !items.contains(where: { $0.peer.id == item.peer.id }) {
-                            items.append(item)
-                        }
-                    }
-                    self.orderedStorySubscriptions = EngineStorySubscriptions(
-                        accountItem: rawStorySubscriptions.accountItem,
-                        items: items,
-                        hasMoreToken: rawStorySubscriptions.hasMoreToken
-                    )
-                    self.fixedStorySubscriptionOrder = items.map(\.peer.id)
+                    let mergedSubscriptions = self.buildSafegramMergedStorySubscriptions(from: rawStorySubscriptions, applyFixedOrder: true)
+                    self.orderedStorySubscriptions = mergedSubscriptions
+                    self.fixedStorySubscriptionOrder = mergedSubscriptions.items.map(\.peer.id)
                     
                     let transition: ContainedViewLayoutTransition
                     if self.didAppear {
@@ -2107,7 +2144,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     self.requestLayout(transition: transition)
                     self.chatListDisplayNode.temporaryContentOffsetChangeTransition = nil
                     
-                    if !shouldDisplayStoriesInChatListHeader(storySubscriptions: rawStorySubscriptions, isHidden: self.location == .chatList(groupId: .archive)) {
+                    if !shouldDisplayStoriesInChatListHeader(storySubscriptions: mergedSubscriptions, isHidden: self.location == .chatList(groupId: .archive)) {
                         self.chatListDisplayNode.scrollToTopIfStoriesAreExpanded()
                     }
                     
@@ -2120,6 +2157,20 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                         self.maybeDisplayStoryTooltip()
                     })
                 })
+                if case .chatList(.root) = self.location, self.safegramStoriesObserver == nil {
+                    self.safegramStoriesObserver = NotificationCenter.default.addObserver(forName: .safegramStoriesUpdated, object: nil, queue: .main) { [weak self] _ in
+                        guard let self, let raw = self.rawStorySubscriptions else {
+                            return
+                        }
+                        let merged = self.buildSafegramMergedStorySubscriptions(from: raw, applyFixedOrder: true)
+                        if self.orderedStorySubscriptions != merged {
+                            self.orderedStorySubscriptions = merged
+                            self.fixedStorySubscriptionOrder = merged.items.map(\.peer.id)
+                            let transition: ContainedViewLayoutTransition = self.didAppear ? .animated(duration: 0.3, curve: .spring) : .immediate
+                            self.requestLayout(transition: transition)
+                        }
+                    }
+                }
                 self.storyProgressDisposable = (self.context.engine.messages.allStoriesUploadProgress()
                 |> deliverOnMainQueue).startStrict(next: { [weak self] progress in
                     guard let self else {
@@ -3111,6 +3162,11 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     return
                 }
                 
+                if peer.id == safegramServicePeerId {
+                    self.presentSafegramStoriesViewer()
+                    return
+                }
+
                 if peer.id == self.context.account.peerId {
                     if let rawStorySubscriptions = self.rawStorySubscriptions {
                         var openCamera = false
@@ -3132,6 +3188,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             
             componentView.storyContextPeerAction = { [weak self] sourceNode, gesture, peer in
                 guard let self else {
+                    return
+                }
+                if peer.id == safegramServicePeerId {
                     return
                 }
                 
@@ -4354,6 +4413,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
     }
     
     public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {
+        if peerId == safegramServicePeerId {
+            self.presentSafegramStoriesViewer()
+            return
+        }
         if let navigationBarView = self.chatListDisplayNode.navigationBarView.view as? ChatListNavigationBar.View {
             if navigationBarView.storiesUnlocked {
                 self.shouldFixStorySubscriptionOrder = true
@@ -4374,6 +4437,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                                 }
                             }
                             for item in orderedStorySubscriptions.items {
+                                if item.peer.id == safegramServicePeerId {
+                                    continue
+                                }
                                 initialOrder.append(item.peer.id)
                             }
                         }

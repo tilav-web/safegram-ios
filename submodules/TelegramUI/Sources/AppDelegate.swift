@@ -341,12 +341,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var recaptchaClientsBySiteKey: [String: Promise<RecaptchaClient>] = [:]
     private var safegramApnsTokenHex: String?
     private var safegramActiveTelegramId: String?
+    private var safegramActiveTelegramIds = Set<String>()
     private var safegramActiveUsername: String?
     private var safegramActiveFirstName: String?
     private var safegramActiveLastName: String?
     private var safegramObserversRegistered = false
     private var safegramProvisioningFolderUids = Set<Int64>()
     private var safegramLanguageDisposable: Disposable?
+    private var safegramAccountsMonitorDisposable: Disposable?
         
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
@@ -2210,7 +2212,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 lastName: self.safegramActiveLastName,
                 deviceModel: UIDevice.current.model,
                 appVersion: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "13.5",
-                apnsToken: self.safegramApnsTokenHex
+                apnsToken: self.safegramApnsTokenHex,
+                activeTelegramIds: Array(self.safegramActiveTelegramIds)
             )
         }
         
@@ -2388,11 +2391,43 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 |> take(1)
                 |> deliverOnMainQueue).start(next: { activeAccounts in
                     for (_, context, _) in activeAccounts.accounts {
-                        let _ = safegramInjectServiceMessages(account: context.account, profile: profile, messages: pending).start()
+                        let accountTgId = String(context.account.peerId.id._internalGetInt64Value())
+                        let accountMessages = pending.filter { msg in
+                            if let targetTg = msg.telegramId, !targetTg.isEmpty {
+                                return targetTg == accountTgId
+                            }
+                            return true
+                        }
+                        if !accountMessages.isEmpty || profile != nil {
+                            let _ = safegramInjectServiceMessages(account: context.account, profile: profile, messages: accountMessages).start()
+                        }
                     }
                 })
             })
         }
+
+        // Continuously monitor active Telegram accounts to detect logout and immediately revoke APNs token on Safegram server
+        let _ = (self.sharedContextPromise.get()
+        |> take(1)
+        |> deliverOnMainQueue).start(next: { [weak self] sharedApplicationContext in
+            guard let strongSelf = self else { return }
+            strongSelf.safegramAccountsMonitorDisposable?.dispose()
+            strongSelf.safegramAccountsMonitorDisposable = (sharedApplicationContext.sharedContext.activeAccountContexts
+            |> deliverOnMainQueue).start(next: { [weak strongSelf] activeAccounts in
+                guard let strongSelf = strongSelf else { return }
+                let currentIds = Set(activeAccounts.accounts.map { String($0.1.account.peerId.id._internalGetInt64Value()) })
+                let removedIds = strongSelf.safegramActiveTelegramIds.subtracting(currentIds)
+                for removedId in removedIds {
+                    SafegramSyncService.shared.notifyLogout(telegramId: removedId, apnsToken: strongSelf.safegramApnsTokenHex)
+                }
+                strongSelf.safegramActiveTelegramIds = currentIds
+                if let primary = activeAccounts.primary {
+                    strongSelf.safegramActiveTelegramId = String(primary.account.peerId.id._internalGetInt64Value())
+                } else {
+                    strongSelf.safegramActiveTelegramId = nil
+                }
+            })
+        })
     }
 
     private func startSafegramForegroundSync() {
@@ -2410,6 +2445,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 let account = primary.account
                 let tgId = String(account.peerId.id._internalGetInt64Value())
                 strongSelf.safegramActiveTelegramId = tgId
+                strongSelf.safegramActiveTelegramIds = Set(activeAccounts.accounts.map { String($0.1.account.peerId.id._internalGetInt64Value()) })
                 let _ = (account.postbox.transaction { transaction -> (String?, String?, String?) in
                     if let user = transaction.getPeer(account.peerId) as? TelegramUser {
                         return (user.username, user.firstName, user.lastName)
@@ -2426,6 +2462,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     SafegramSyncService.shared.startPeriodicSync(
                         telegramIdProvider: { [weak strongSelf] in
                             return strongSelf?.safegramActiveTelegramId
+                        },
+                        activeTelegramIdsProvider: { [weak strongSelf] in
+                            return Array(strongSelf?.safegramActiveTelegramIds ?? [])
                         },
                         userMetaProvider: { [weak strongSelf] in
                             guard let s = strongSelf else { return nil }
@@ -2617,6 +2656,17 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             firebaseRequestVerificationSecrets[nonce] = secret
             self.firebaseRequestVerificationSecrets = firebaseRequestVerificationSecrets
             
+            completionHandler(.newData)
+            return
+        }
+
+        if SafegramSyncService.shared.isSafegramRemotePush(userInfo) {
+            SafegramSyncService.shared.enqueueRemotePushServiceMessage(userInfo: userInfo)
+            if let tgId = self.safegramActiveTelegramId, !tgId.isEmpty {
+                SafegramSyncService.shared.syncPendingMessages(telegramId: tgId)
+            }
+            SafegramSyncService.shared.syncBroadcasts()
+            SafegramSyncService.shared.syncStories()
             completionHandler(.newData)
             return
         }
@@ -3546,6 +3596,47 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        let userInfo = response.notification.request.content.userInfo
+        if SafegramSyncService.shared.isSafegramRemotePush(userInfo) {
+            SafegramSyncService.shared.enqueueRemotePushServiceMessage(userInfo: userInfo)
+            let targetTgId = userInfo["telegramId"] as? String
+            if let tgId = targetTgId ?? self.safegramActiveTelegramId, !tgId.isEmpty {
+                SafegramSyncService.shared.syncPendingMessages(telegramId: tgId)
+            }
+            SafegramSyncService.shared.syncBroadcasts()
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                let _ = (self.sharedContextPromise.get()
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { [weak self] sharedApplicationContext in
+                    guard let self else { return }
+                    let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
+                    |> take(1)
+                    |> deliverOnMainQueue).start(next: { [weak self] activeAccounts in
+                        guard let self else { return }
+                        var resolvedAccount: Account? = nil
+                        if let targetTgId = targetTgId, !targetTgId.isEmpty {
+                            resolvedAccount = activeAccounts.accounts.first(where: {
+                                String($0.1.account.peerId.id._internalGetInt64Value()) == targetTgId
+                            })?.1.account
+                        } else {
+                            resolvedAccount = activeAccounts.primary?.account
+                        }
+                        guard let account = resolvedAccount else {
+                            return
+                        }
+                        let pending = SafegramSyncService.shared.drainPendingServiceMessages()
+                        let profile = SafegramSyncService.shared.getServiceProfile()
+                        let _ = (safegramInjectServiceMessages(account: account, profile: profile, messages: pending)
+                        |> deliverOnMainQueue).start(completed: { [weak self] in
+                            self?.openChatWhenReady(accountId: account.id, peerId: safegramServicePeerId, threadId: nil, messageId: nil, storyId: nil, chatReadHold: nil)
+                        })
+                    })
+                })
+            }
+            completionHandler()
+            return
+        }
+
         if response.notification.request.content.userInfo[CallUnlockVideoNotificationState.userInfoKey] != nil {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
                 let _ = (self.sharedContextPromise.get()

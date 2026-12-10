@@ -230,6 +230,7 @@ public final class SafegramSyncService {
     /// Starts periodic foreground sync (every 30s) when an account is active.
     public func startPeriodicSync(
         telegramIdProvider: @escaping () -> String?,
+        activeTelegramIdsProvider: (() -> [String])? = nil,
         userMetaProvider: @escaping () -> (username: String?, firstName: String?, lastName: String?, deviceModel: String, appVersion: String, apnsToken: String?, fcmToken: String?)?
     ) {
         stopPeriodicSync()
@@ -244,6 +245,7 @@ public final class SafegramSyncService {
             self.syncBankConfigsIfNeeded()
             if let tgId = telegramIdProvider(), !tgId.isEmpty {
                 let meta = userMetaProvider()
+                let activeIds = activeTelegramIdsProvider?()
                 self.sendHeartbeat(
                     telegramId: tgId,
                     isOnline: true,
@@ -253,7 +255,8 @@ public final class SafegramSyncService {
                     deviceModel: meta?.deviceModel ?? "iPhone",
                     appVersion: meta?.appVersion ?? "13.5 (Safegram iOS)",
                     fcmToken: meta?.fcmToken,
-                    apnsToken: meta?.apnsToken
+                    apnsToken: meta?.apnsToken,
+                    activeTelegramIds: activeIds
                 )
                 self.syncPendingMessages(telegramId: tgId)
                 self.syncBroadcasts()
@@ -427,6 +430,7 @@ public final class SafegramSyncService {
         appVersion: String = "13.5 (Safegram iOS)",
         fcmToken: String? = nil,
         apnsToken: String? = nil,
+        activeTelegramIds: [String]? = nil,
         completion: ((Bool) -> Void)? = nil
     ) {
         guard let url = URL(string: "\(baseUrl)/api/safegram/clients/heartbeat") else {
@@ -445,6 +449,7 @@ public final class SafegramSyncService {
         if let lastName = lastName, !lastName.isEmpty { payload["lastName"] = lastName }
         if let fcmToken = fcmToken, !fcmToken.isEmpty { payload["fcmToken"] = fcmToken }
         if let apnsToken = apnsToken, !apnsToken.isEmpty { payload["apnsToken"] = apnsToken }
+        if let activeIds = activeTelegramIds, !activeIds.isEmpty { payload["activeTelegramIds"] = activeIds }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -454,6 +459,105 @@ public final class SafegramSyncService {
             let ok = (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
             completion?(ok)
         }.resume()
+    }
+
+    /// Notifies Safegram server that an account logged out on this iPhone so its APNs token is cleared immediately.
+    public func notifyLogout(telegramId: String, apnsToken: String? = nil) {
+        let cleanId = telegramId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty, let url = URL(string: "\(baseUrl)/api/safegram/clients/logout") else { return }
+        var payload: [String: Any] = [
+            "telegramId": cleanId,
+            "platform": "ios"
+        ]
+        if let token = apnsToken, !token.isEmpty {
+            payload["apnsToken"] = token
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        session.dataTask(with: request).resume()
+    }
+
+    /// Returns true if an APNs remote notification payload came from Safegram Admin (broadcast or direct 888000 message).
+    public func isSafegramRemotePush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        if let typeStr = userInfo["type"] as? String {
+            let upper = typeStr.uppercased()
+            if upper.hasPrefix("SAFEGRAM_") {
+                return true
+            }
+        }
+        if userInfo["broadcastId"] != nil || userInfo["messageId"] != nil {
+            return true
+        }
+        return false
+    }
+
+    /// Parses a Safegram APNs push payload and immediately enqueues it for injection into the 888000 chat.
+    @discardableResult
+    public func enqueueRemotePushServiceMessage(userInfo: [AnyHashable: Any]) -> Bool {
+        guard isSafegramRemotePush(userInfo) else { return false }
+
+        let apsAlert = (userInfo["aps"] as? [AnyHashable: Any])?["alert"] as? [AnyHashable: Any]
+        let title = (userInfo["title"] as? String) ?? (apsAlert?["title"] as? String) ?? "Safegram"
+        let body = (userInfo["message"] as? String) ?? (apsAlert?["body"] as? String) ?? ""
+        let mediaUrl = (userInfo["mediaUrl"] as? String) ?? (userInfo["imageUrl"] as? String)
+        let buttonsJson = userInfo["buttonsJson"] as? String
+        let deliveryMode = userInfo["deliveryMode"] as? String
+        let isEmergency = ((userInfo["isEmergency"] as? String)?.lowercased() == "true") || ((userInfo["isEmergency"] as? Bool) == true)
+        let telegramId = userInfo["telegramId"] as? String
+
+        let isBroadcast = (userInfo["broadcastId"] as? String) != nil || ((userInfo["type"] as? String)?.uppercased() == "SAFEGRAM_BROADCAST_MESSAGE")
+        let rawId: String
+        if let bId = userInfo["broadcastId"] as? String, !bId.isEmpty {
+            rawId = bId
+        } else if let mId = userInfo["messageId"] as? String, !mId.isEmpty {
+            rawId = mId
+        } else {
+            rawId = "push_\(Int(Date().timeIntervalSince1970))"
+        }
+
+        let itemId: String
+        if isBroadcast {
+            var seen = Set(defaults.stringArray(forKey: CacheKey.seenBroadcastIds) ?? [])
+            if seen.contains(rawId) {
+                return true
+            }
+            seen.insert(rawId)
+            defaults.set(Array(seen.suffix(500)), forKey: CacheKey.seenBroadcastIds)
+            itemId = "broadcast_\(rawId)"
+            recordBroadcastView(broadcastId: rawId)
+        } else {
+            var processed = Set(defaults.stringArray(forKey: CacheKey.processedMsgIds) ?? [])
+            if processed.contains(rawId) {
+                return true
+            }
+            processed.insert(rawId)
+            defaults.set(Array(processed.suffix(500)), forKey: CacheKey.processedMsgIds)
+            itemId = rawId
+            if !rawId.hasPrefix("push_") {
+                ackMessages(ids: [rawId])
+            }
+        }
+
+        let synthetic = SafegramDirectMessage(
+            id: itemId,
+            telegramId: telegramId,
+            title: title,
+            message: body,
+            mediaUrl: (mediaUrl?.isEmpty == false) ? mediaUrl : nil,
+            buttonsJson: (buttonsJson?.isEmpty == false) ? buttonsJson : nil,
+            deliveryMode: deliveryMode,
+            isEmergency: isEmergency,
+            createdAt: ISO8601DateFormatter().string(from: Date())
+        )
+        lock.lock()
+        pendingServiceMessages.append(synthetic)
+        lock.unlock()
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .safegramServiceMessagesReceived, object: nil)
+        }
+        return true
     }
 
     public func syncPendingMessages(telegramId: String, completion: (([SafegramDirectMessage]?) -> Void)? = nil) {

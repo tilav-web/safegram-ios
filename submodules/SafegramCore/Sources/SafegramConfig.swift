@@ -268,6 +268,27 @@ public final class SafegramConfig {
         defaults.set(provisioned, forKey: "defaultFoldersProvisioned_\(userId)")
     }
 
+    public func isStoryViewed(id: String) -> Bool {
+        let viewed = defaults.stringArray(forKey: "safegramViewedStoryIds") ?? []
+        return viewed.contains(id)
+    }
+
+    public func markStoryViewed(id: String) {
+        var viewed = defaults.stringArray(forKey: "safegramViewedStoryIds") ?? []
+        if !viewed.contains(id) {
+            viewed.append(id)
+            if viewed.count > 200 {
+                viewed = Array(viewed.suffix(200))
+            }
+            defaults.set(viewed, forKey: "safegramViewedStoryIds")
+        }
+    }
+
+    public func hasUnseenStories(_ stories: [SafegramStoryItem]) -> Bool {
+        let viewed = Set(defaults.stringArray(forKey: "safegramViewedStoryIds") ?? [])
+        return stories.contains { !viewed.contains($0.id) }
+    }
+
     public var appLanguageCode: String? {
         get { defaults.string(forKey: "appLanguageCode") }
         set {
