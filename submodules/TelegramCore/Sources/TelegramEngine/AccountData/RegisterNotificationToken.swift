@@ -126,7 +126,7 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
                     return true
                 }
                 |> `catch` { error -> Signal<Bool, NoError> in
-                    Logger.shared.log("SafegramPush", "WebPush tokenType=10 failed (\(error.errorDescription)), falling back to SimplePush (tokenType=4)")
+                    Logger.shared.log("SafegramPush", "WebPush tokenType=10 failed (\(error.errorDescription ?? "unknown")), falling back to SimplePush (tokenType=4)")
                     if let endpoint = safegramExtractWebPushEndpoint(from: subJson) {
                         return account.network.request(Api.functions.account.registerDevice(
                             flags: flags,
@@ -141,7 +141,7 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
                             return true
                         }
                         |> `catch` { fallbackErr -> Signal<Bool, NoError> in
-                            Logger.shared.log("SafegramPush", "SimplePush tokenType=4 also failed (\(fallbackErr.errorDescription))")
+                            Logger.shared.log("SafegramPush", "SimplePush tokenType=4 also failed (\(fallbackErr.errorDescription ?? "unknown"))")
                             return .single(true)
                         }
                     }
