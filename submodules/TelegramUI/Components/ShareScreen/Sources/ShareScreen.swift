@@ -366,13 +366,18 @@ public final class ShareScreen: ViewControllerComponentContainer {
         }
         self.caption = NSAttributedString(string: presetText ?? "")
         super.init(context: context, component: ShareScreenComponent(model: self.model, sender: self.sender, externalShare: externalShare, initialCaption: self.caption, hasStory: shareStory != nil, animateOut: self.animateOut), navigationBarAppearance: .none, statusBarStyle: .ignore, theme: forceTheme.map { .custom($0) } ?? .default, updatedPresentationData: updatedPresentationData)
+        self.finishPostInitSetup(externalConfiguration: externalConfiguration, immediatePeerId: immediatePeerId)
+    }
+
+    @inline(never)
+    private func finishPostInitSetup(externalConfiguration: ShareScreenExternalConfiguration?, immediatePeerId: EnginePeer.Id?) {
         self.navigationPresentation = .flatModal
         self.configureSender()
         if let externalConfiguration {
-            self.accountInUse.set(externalConfiguration.environment.setAccountUserInterfaceInUse(id: context.account.id))
+            self.accountInUse.set(externalConfiguration.environment.setAccountUserInterfaceInUse(id: self.context.account.id))
         }
         if let peerId = externalConfiguration?.immediatePeerId ?? immediatePeerId {
-            self.peerDisposable.set((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            self.peerDisposable.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
             |> deliverOnMainQueue).start(next: { [weak self] peer in
                 guard let self, let peer else { return }
                 self.select(peer)
