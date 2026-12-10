@@ -2197,7 +2197,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActiveValue = false
         self.isActivePromise.set(false)
         self.chatReadHold.didEnterBackground()
-        if SafegramConfig.shared.isAutoLockOnBackgroundEnabled {
+        if SafegramHiddenChatsManager.shared.isAutoLockOnBackgroundEnabled {
             SafegramHiddenChatsManager.shared.lockVault()
         }
         SafegramSyncService.shared.stopPeriodicSync()
