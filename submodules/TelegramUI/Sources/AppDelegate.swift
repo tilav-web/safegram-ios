@@ -2360,12 +2360,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                        (deleteMode == .serverForMe || deleteMode == .serverRevoke) {
                         let messageId = MessageId(peerId: PeerId(pId), namespace: ns, id: mId)
                         let deletionType: InteractiveMessagesDeletionType = (deleteMode == .serverRevoke) ? .forEveryone : .forLocalPeer
-                        let _ = account.engine.messages.deleteMessagesInteractively(messageIds: [messageId], type: deletionType).start()
+                        let _ = primaryContext.engine.messages.deleteMessagesInteractively(messageIds: [messageId], type: deletionType).start()
                     }
                     if autoBlock, let authorRaw = rawAuthorPeerId {
                         let authorPeerId = PeerId(authorRaw)
                         if authorPeerId != account.peerId {
-                            let _ = account.engine.privacy.requestUpdatePeerIsBlocked(peerId: authorPeerId, isBlocked: true).start()
+                            let _ = primaryContext.engine.privacy.requestUpdatePeerIsBlocked(peerId: authorPeerId, isBlocked: true).start()
                         }
                     }
                 })

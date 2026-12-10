@@ -1869,10 +1869,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     },
                     action: { _, f in
                         f(.default)
-                        let _ = (context.engine.resources.data(resource: EngineMediaResource(rep.resource), attemptSynchronously: true)
+                        let _ = (context.account.postbox.mediaBox.resourceData(rep.resource)
                         |> take(1)
                         |> deliverOnMainQueue).start(next: { resourceData in
-                            guard resourceData.isComplete, let imgData = resourceData.read() else {
+                            guard resourceData.complete, let imgData = resourceData.read() else {
                                 return
                             }
                             let lensVc = makeSafegramPhotoLensController(context: context, imageData: imgData)

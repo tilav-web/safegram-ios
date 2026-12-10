@@ -138,6 +138,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
     private let paneContainerNode: ChatListSearchPaneContainerNode
     private var selectionPanelNode: ChatListSearchMessageSelectionPanelNode?
     
+    private var openPeer: ((EnginePeer, EnginePeer?, Int64?, Bool) -> Void)?
     private var present: ((ViewController, Any?) -> Void)?
     private var presentInGlobalOverlay: ((ViewController, Any?) -> Void)?
     
@@ -216,6 +217,7 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
         self.selectedFilter = .filter(initialFilter)
         self.selectedFilterPromise.set(.single(self.selectedFilter))
         
+        self.openPeer = originalOpenPeer
         self.openMessage = originalOpenMessage
         self.present = present
         self.presentInGlobalOverlay = presentInGlobalOverlay
@@ -746,12 +748,12 @@ public final class ChatListSearchContainerNode: SearchDisplayControllerContentNo
                     let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
                     |> deliverOnMainQueue).startStandalone(next: { [weak self] peer in
                         if let self, let peer {
-                            self.openPeer(peer, nil, nil, false)
+                            self.openPeer?(peer, nil, nil, false)
                         }
                     })
                 }
             )
-            self.present(vaultController, nil)
+            self.present?(vaultController, nil)
             return
         }
 
