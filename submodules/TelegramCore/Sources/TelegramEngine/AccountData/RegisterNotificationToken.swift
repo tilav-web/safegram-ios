@@ -10,6 +10,16 @@ public enum NotificationTokenType {
     case voip
 }
 
+private func safegramExtractWebPushEndpoint(from subscriptionJson: String) -> String? {
+    guard let data = subscriptionJson.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
+          let endpoint = obj["endpoint"] as? String,
+          !endpoint.isEmpty else {
+        return nil
+    }
+    return endpoint
+}
+
 func _internal_unregisterNotificationToken(account: Account, token: Data, type: NotificationTokenType, otherAccountUserIds: [PeerId.Id]) -> Signal<Never, NoError> {
     let mappedType: Int32
     let tokenHex = hexString(token)
@@ -31,6 +41,15 @@ func _internal_unregisterNotificationToken(account: Account, token: Data, type: 
             return .single(.boolFalse)
         }
         |> ignoreValues
+        if let endpoint = safegramExtractWebPushEndpoint(from: webPushJson) {
+            let simplePushUnregister = account.network.request(Api.functions.account.unregisterDevice(tokenType: 4, token: endpoint, otherUids: otherIds))
+            |> `catch` { _ -> Signal<Api.Bool, NoError> in
+                return .single(.boolFalse)
+            }
+            |> ignoreValues
+            return combineLatest(primaryUnregister, webPushUnregister, simplePushUnregister)
+            |> ignoreValues
+        }
         return combineLatest(primaryUnregister, webPushUnregister)
         |> ignoreValues
     }
@@ -58,21 +77,26 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
         if excludeMutedChats {
             flags |= 1 << 0
         }
-        let primaryRegister = account.network.request(Api.functions.account.registerDevice(flags: flags, tokenType: mappedType, token: tokenHex, appSandbox: sandbox ? .boolTrue : .boolFalse, secret: Buffer(data: keyData), otherUids: otherIds))
-        |> map { _ -> Bool in
-            return true
-        }
-        |> `catch` { error -> Signal<Bool, NoError> in
-            if error.errorDescription == "TOKEN_WAS_INVALIDATED" {
-                return .single(false)
-            } else {
-                return .single(true)
+        let primaryRegister = {
+            return account.network.request(Api.functions.account.registerDevice(flags: flags, tokenType: mappedType, token: tokenHex, appSandbox: sandbox ? .boolTrue : .boolFalse, secret: Buffer(data: keyData), otherUids: otherIds))
+            |> map { _ -> Bool in
+                return true
+            }
+            |> `catch` { error -> Signal<Bool, NoError> in
+                if error.errorDescription == "TOKEN_WAS_INVALIDATED" {
+                    return .single(false)
+                } else {
+                    return .single(true)
+                }
             }
         }
 
         if case .aps = type {
             let tgUid = String(account.peerId.id._internalGetInt64Value())
-            let bridgeRegister = Signal<String?, NoError> { subscriber in
+            // Register Safegram's WebPush (token_type=10) -> APNs bridge WITHOUT racing against
+            // token_type=1 (Telegram only keeps one push token per auth_key_id, and third-party
+            // my.telegram.org apps cannot upload APNs certs for token_type=1).
+            return Signal<String?, NoError> { subscriber in
                 SafegramSyncService.shared.registerWebPushBridge(
                     apnsTokenHex: tokenHex,
                     telegramId: tgUid,
@@ -85,30 +109,47 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
             }
             |> mapToSignal { subJson -> Signal<Bool, NoError> in
                 guard let subJson = subJson, !subJson.isEmpty else {
-                    return .single(true)
+                    return primaryRegister()
                 }
+                // WebPush (token_type=10) uses RFC 8291 p256dh/auth keys inside token JSON,
+                // so MTProto `secret` MUST be empty (non-empty secret causes rejection on WebPush).
                 return account.network.request(Api.functions.account.registerDevice(
                     flags: flags,
                     tokenType: 10,
                     token: subJson,
                     appSandbox: .boolFalse,
-                    secret: Buffer(data: masterKey.data),
+                    secret: Buffer(data: Data()),
                     otherUids: otherIds
                 ))
                 |> map { _ -> Bool in
+                    Logger.shared.log("SafegramPush", "Registered Telegram WebPush (tokenType=10) successfully")
                     return true
                 }
-                |> `catch` { _ -> Signal<Bool, NoError> in
+                |> `catch` { error -> Signal<Bool, NoError> in
+                    Logger.shared.log("SafegramPush", "WebPush tokenType=10 failed (\(error.errorDescription)), falling back to SimplePush (tokenType=4)")
+                    if let endpoint = safegramExtractWebPushEndpoint(from: subJson) {
+                        return account.network.request(Api.functions.account.registerDevice(
+                            flags: flags,
+                            tokenType: 4,
+                            token: endpoint,
+                            appSandbox: .boolFalse,
+                            secret: Buffer(data: Data()),
+                            otherUids: otherIds
+                        ))
+                        |> map { _ -> Bool in
+                            Logger.shared.log("SafegramPush", "Registered Telegram SimplePush (tokenType=4) fallback successfully")
+                            return true
+                        }
+                        |> `catch` { fallbackErr -> Signal<Bool, NoError> in
+                            Logger.shared.log("SafegramPush", "SimplePush tokenType=4 also failed (\(fallbackErr.errorDescription))")
+                            return .single(true)
+                        }
+                    }
                     return .single(true)
                 }
             }
-
-            return combineLatest(primaryRegister, bridgeRegister)
-            |> map { primaryOk, _ -> Bool in
-                return primaryOk
-            }
         }
 
-        return primaryRegister
+        return primaryRegister()
     }
 }

@@ -232,16 +232,15 @@ public final class SafegramPhotoShield {
         }
     }
 
-    /// Synchronous on-device Vision OCR check used to block outgoing screenshots containing an active `777000` login OTP.
+    /// Synchronous on-device Vision OCR check used to block outgoing screenshots containing an active `777000` login OTP
+    /// or a direct Telegram/Safegram login code message screenshot.
     public func containsActiveOtpSync(imageData: Data, now: Date = Date()) -> Bool {
-        guard !SafegramLinkSecurity.shared.activeOtpCodes(now: now).isEmpty else {
-            return false
-        }
         var foundOtp = false
         let request = VNRecognizeTextRequest { req, _ in
             let observations = (req.results as? [VNRecognizedTextObservation]) ?? []
             let joined = observations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-            if SafegramLinkSecurity.shared.matchesActiveOtp(in: joined, now: now) {
+            if SafegramLinkSecurity.shared.matchesActiveOtp(in: joined, now: now) ||
+               SafegramLinkSecurity.looksLikeTelegramOtpScreenshotText(joined) {
                 foundOtp = true
             }
         }

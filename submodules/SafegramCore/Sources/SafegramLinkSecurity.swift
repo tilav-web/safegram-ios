@@ -223,6 +223,35 @@ public final class SafegramLinkSecurity {
         return matchesActiveOtp(in: outgoingText, now: now)
     }
 
+    /// Detects screenshots of Telegram/Safegram 777000 login code messages directly from OCR text,
+    /// even if the active OTP cache has expired or the code arrived before Safegram was launched.
+    public static func looksLikeTelegramOtpScreenshotText(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        let normalized = normalizeUnicodeDigitsAndStripInvisibles(text)
+        let lower = normalized.lowercased()
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "’", with: "'")
+        if newLoginIgnoreTerms.contains(where: { lower.contains($0) }) {
+            return false
+        }
+        let nsRange = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
+        guard let match = otpRegex.firstMatch(in: normalized, options: [], range: nsRange),
+              match.numberOfRanges > 1,
+              let codeRange = Range(match.range(at: 1), in: normalized) else {
+            return false
+        }
+        let cleanDigits = String(normalized[codeRange].filter { $0.isNumber })
+        guard cleanDigits.count >= 5 && cleanDigits.count <= 6 else { return false }
+
+        let otpContextMarkers = [
+            "telegram", "safegram", "телеграм",
+            "do not give", "don't give", "never ask", "log in to your",
+            "не сообщайте", "никому не", "войти в", "входа в аккаунт",
+            "hech kimga", "akkauntingizga", "kirish uchun", "login code", "код для входа", "kirish kodi"
+        ]
+        return otpContextMarkers.contains { lower.contains($0) }
+    }
+
     public func clearActiveOtpsForTesting() {
         lock.lock()
         activeOtps.removeAll()
@@ -283,7 +312,12 @@ public final class SafegramLinkSecurity {
         }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         return detector.matches(in: text, options: [], range: range).compactMap { result in
-            result.url?.absoluteString
+            guard let url = result.url,
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                return nil
+            }
+            return url.absoluteString
         }
     }
 
@@ -332,6 +366,15 @@ public final class SafegramLinkSecurity {
     public func inspectUrl(_ rawUrl: String, lang: String? = nil) -> SafegramUrlVerdict {
         let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return .safe }
+
+        let lowerTrimmed = trimmed.lowercased()
+        // Ignore non-web schemes (email/phone) and plain email addresses like user@gmail.com
+        if lowerTrimmed.hasPrefix("mailto:") || lowerTrimmed.hasPrefix("tel:") {
+            return .safe
+        }
+        if !trimmed.contains("://") && !trimmed.contains("/") && trimmed.contains("@") {
+            return .safe
+        }
 
         let normalized = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
         guard let url = URL(string: normalized), let rawHost = url.host?.lowercased(), !rawHost.isEmpty else {

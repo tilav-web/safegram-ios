@@ -91,7 +91,7 @@ private enum SafegramHiddenSettingsEntry: ItemListNodeEntry {
                 args.editDecoyPasscode()
             })
         case let .autoLock(_, title, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, value: value, sectionId: self.section, style: .blocks, updated: { v in
+            return ItemListSwitchItem(presentationData: presentationData, title: title, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 args.toggleAutoLock(v)
             })
         case let .passcodesInfo(_, text):

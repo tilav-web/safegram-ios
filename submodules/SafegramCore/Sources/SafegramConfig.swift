@@ -181,7 +181,7 @@ public final class SafegramConfig {
     }
 
     public var isSaveViewOnceEnabled: Bool {
-        get { !Self.isAppStoreSafeBuild && !isReviewSafeMode && defaults.bool(forKey: "saveViewOnce") }
+        get { !isReviewSafeMode && defaults.bool(forKey: "saveViewOnce") }
         set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
     }
 

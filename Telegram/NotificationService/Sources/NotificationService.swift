@@ -2715,6 +2715,13 @@ final class NotificationService: UNNotificationServiceExtension {
     }
     
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        // Safegram WebPush->APNs bridge and Admin broadcast notifications arrive pre-formatted
+        // without Telegram's encrypted `p` blob; deliver them immediately without a 30s timeout.
+        if request.content.userInfo["p"] == nil {
+            contentHandler(request.content)
+            return
+        }
+
         let episode = String(UInt32.random(in: 0 ..< UInt32.max), radix: 16)
         self.episode = episode
         

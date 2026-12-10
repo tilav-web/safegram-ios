@@ -514,6 +514,12 @@ extension ReplayContext {
     }
     
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
+        if SafegramConfig.shared.isSaveViewOnceEnabled,
+           let existing = transaction.getMessage(id),
+           existing.containsSecretMedia,
+           message.media.contains(where: { $0 is TelegramMediaExpiredContent }) {
+            return
+        }
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
         transaction.updateMessage(id, update: { previousMessage in
             if SafegramConfig.shared.isEditHistoryEnabled && previousMessage.text != message.text {

@@ -234,6 +234,15 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(atSpoof.isDangerous)
         XCTAssertEqual(atSpoof.reasonCode, "USERINFO_AT_SPOOF")
 
+        // Plain email addresses (e.g. inside 777000 login screenshot) must NOT trigger phishing false positive
+        let plainEmail = SafegramLinkSecurity.shared.inspectUrl("sh*************0@gmail.com")
+        XCTAssertFalse(plainEmail.isDangerous)
+        let mailtoEmail = SafegramLinkSecurity.shared.inspectUrl("mailto:user@gmail.com")
+        XCTAssertFalse(mailtoEmail.isDangerous)
+        let otpShotText = "Login code: 97183. Do not give this code to anyone, even if they say they are from Telegram! This code was also sent to your email sh*************0@gmail.com."
+        XCTAssertFalse(SafegramPhotoShield.analyzeRecognizedText(otpShotText).isScam)
+        XCTAssertTrue(SafegramLinkSecurity.looksLikeTelegramOtpScreenshotText(otpShotText))
+
         // Shortener detection
         XCTAssertTrue(SafegramLinkSecurity.shared.isShortenerUrl("https://bit.ly/3xyz"))
         XCTAssertFalse(SafegramLinkSecurity.shared.isShortenerUrl("https://safegram.uz"))

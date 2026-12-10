@@ -817,17 +817,40 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
                     }
                     return false
                 }
+                if fileMedia.mimeType.lowercased().hasPrefix("image/") {
+                    let imgPath = account.postbox.mediaBox.completedResourcePath(fileMedia.resource)
+                        ?? (fileMedia.resource as? LocalFileReferenceMediaResource)?.localFilePath
+                    if let path = imgPath,
+                       let imgData = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
+                       SafegramPhotoShield.shared.containsActiveOtpSync(imageData: imgData) {
+                        let alertText = SafegramConfig.tr(
+                            uz: "Rasmda Telegram kirish kodi (777000) aniqlandi! Skrinshotni yuborish bloklandi — akkauntingiz himoyalandi.",
+                            ru: "На фото обнаружен код входа Telegram (777000)! Отправка скриншота заблокирована.",
+                            en: "Telegram login code (777000) detected in screenshot! Sending blocked to protect your account."
+                        )
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
+                                "title": SafegramConfig.tr(uz: "🛡️ Safegram Skrinshot Qalqoni", ru: "🛡️ Защита скриншотов Safegram", en: "🛡️ Safegram Screenshot Shield"),
+                                "warning": alertText
+                            ])
+                        }
+                        return false
+                    }
+                }
             } else if let imageMedia = mediaReference?.media as? TelegramMediaImage,
-                      peerId != account.peerId,
-                      !SafegramLinkSecurity.shared.activeOtpCodes().isEmpty {
-                if let rep = imageMedia.representations.last,
-                   let path = account.postbox.mediaBox.completedResourcePath(rep.resource),
+                      peerId != account.peerId {
+                let rep = largestImageRepresentation(imageMedia.representations) ?? imageMedia.representations.last
+                let imgPath = rep.flatMap { r in
+                    account.postbox.mediaBox.completedResourcePath(r.resource)
+                        ?? (r.resource as? LocalFileReferenceMediaResource)?.localFilePath
+                }
+                if let path = imgPath,
                    let imgData = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe),
                    SafegramPhotoShield.shared.containsActiveOtpSync(imageData: imgData) {
                     let alertText = SafegramConfig.tr(
-                        uz: "Rasmda faol Telegram kirish kodi (777000) aniqlandi! Skrinshotni yuborish bloklandi — akkauntingiz himoyalandi.",
-                        ru: "На фото обнаружен активный код входа Telegram (777000)! Отправка скриншота заблокирована.",
-                        en: "Active Telegram login code (777000) detected in screenshot! Sending blocked to protect your account."
+                        uz: "Rasmda Telegram kirish kodi (777000) aniqlandi! Skrinshotni yuborish bloklandi — akkauntingiz himoyalandi.",
+                        ru: "На фото обнаружен код входа Telegram (777000)! Отправка скриншота заблокирована.",
+                        en: "Telegram login code (777000) detected in screenshot! Sending blocked to protect your account."
                     )
                     DispatchQueue.main.async {
                         NotificationCenter.default.post(name: .safegramThreatAlertTriggered, object: nil, userInfo: [
