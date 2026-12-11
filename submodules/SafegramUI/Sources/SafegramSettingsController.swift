@@ -309,7 +309,7 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
     )))
 
     // 2. Ghost Mode
-    if !SafegramConfig.isAppStoreSafeBuild {
+    if SafegramConfig.stealthFeaturesAvailable {
         entries.append(.ghostHeader(theme, SafegramConfig.tr(uz: "SHARPA REJIMI", ru: "РЕЖИМ НЕВИДИМКИ", en: "GHOST MODE", lang: lang)))
         let ghostOn = cfg.isGhostModeActive
         entries.append(.ghostMaster(
@@ -377,7 +377,7 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         SafegramConfig.tr(uz: "Profil va guruh ma'lumotlarida raqamli ID ni ko'rsatadi", ru: "Отображает числовой ID в профилях и группах", en: "Display numeric IDs in profiles and groups", lang: lang),
         cfg.isShowChatId
     ))
-    if !SafegramConfig.isAppStoreSafeBuild {
+    if SafegramConfig.stealthFeaturesAvailable {
         entries.append(.antiDelete(
             theme,
             SafegramConfig.tr(uz: "O'chirilgan xabarlarni saqlash", ru: "Анти-удаление сообщений", en: "Save Deleted Messages", lang: lang),

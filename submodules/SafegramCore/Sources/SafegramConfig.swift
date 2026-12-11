@@ -19,8 +19,13 @@ public final class SafegramConfig {
     public static let outgoingBubbleNightHex: UInt32 = 0x1E5948
     public static let safegramServicePeerId: Int64 = 888000
 
-    /// Compile-time App Store compliance flag (-DSAFEGRAM_APPSTORE_SAFE). When true, ghost mode, anti-delete,
-    /// edit history and save view-once are force-disabled (getters return false) and their settings UI is hidden.
+    /// Ghost mode, anti-delete, edit history and save view-once are available in every build, App Store included
+    /// (owner decision, 2026-12-11). Set this to `!isAppStoreSafeBuild` to hide them again in App Store builds.
+    public static var stealthFeaturesAvailable: Bool {
+        return true
+    }
+
+    /// Compile-time flag set for App Store / TestFlight builds (-DSAFEGRAM_APPSTORE_SAFE). It no longer gates features.
     public static var isAppStoreSafeBuild: Bool {
         #if SAFEGRAM_APPSTORE_SAFE
         return true
@@ -84,7 +89,7 @@ public final class SafegramConfig {
     }
 
     public var isGhostModeEnabled: Bool {
-        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "ghostModeEnabled") }
+        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "ghostModeEnabled") }
         set {
             defaults.set(newValue, forKey: "ghostModeEnabled")
             if newValue {
@@ -144,17 +149,17 @@ public final class SafegramConfig {
     }
 
     public var isAntiDeleteEnabled: Bool {
-        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "antiDelete") }
+        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "antiDelete") }
         set { defaults.set(newValue, forKey: "antiDelete"); notifyUpdated() }
     }
 
     public var isEditHistoryEnabled: Bool {
-        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "editHistory") }
+        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "editHistory") }
         set { defaults.set(newValue, forKey: "editHistory"); notifyUpdated() }
     }
 
     public var isSaveViewOnceEnabled: Bool {
-        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "saveViewOnce") }
+        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "saveViewOnce") }
         set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
     }
 

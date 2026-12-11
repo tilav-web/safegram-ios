@@ -513,7 +513,7 @@ final class SafegramCoreTests: XCTestCase {
 
     func testConfigAppStoreGatingAndDefaults() {
         let cfg = SafegramConfig(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        let allowed = !SafegramConfig.isAppStoreSafeBuild
+        let allowed = SafegramConfig.stealthFeaturesAvailable
 
         // Registered defaults
         XCTAssertFalse(cfg.isAntiDeleteEnabled)
