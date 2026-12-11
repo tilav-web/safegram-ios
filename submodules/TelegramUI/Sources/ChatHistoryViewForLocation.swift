@@ -115,7 +115,7 @@ func chatHistoryViewForLocation(
                 }
             
                 let isPossibleIntroLoaded: Signal<Bool, NoError>
-                if case let .peer(id) = chatLocation, id.namespace == Namespaces.Peer.CloudUser {
+                if case let .peer(id) = chatLocation, id.namespace == Namespaces.Peer.CloudUser, id != safegramServicePeerId {
                     isPossibleIntroLoaded = context.engine.data.subscribe(
                         TelegramEngine.EngineData.Item.Peer.BusinessIntro(id: id)
                     )

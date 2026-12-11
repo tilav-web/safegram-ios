@@ -17,6 +17,8 @@ swift_library(
         "//submodules/Components/ViewControllerComponent:ViewControllerComponent",
         "//submodules/Components/MultilineTextComponent:MultilineTextComponent",
         "//submodules/TelegramCore:TelegramCore",
+        "//submodules/SafegramCore:SafegramCore",
+        "//submodules/SafegramUI:SafegramUI",
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
         "//submodules/AppBundle:AppBundle",

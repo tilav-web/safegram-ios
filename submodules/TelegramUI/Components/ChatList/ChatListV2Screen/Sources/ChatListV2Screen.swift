@@ -177,6 +177,7 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
     var storyProgressDisposable: Disposable?
     var preloadStorySubscriptionsDisposable: Disposable?
     var preloadStoryResourceDisposables: [EngineMedia.Id: Disposable] = [:]
+    var safegramStoriesObserver: NSObjectProtocol?
     let hasPendingStoriesPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
 
     public init(context: AccountContext, location: ChatListControllerLocation, controlsHistoryPreload: Bool, hideNetworkActivityStatus: Bool, previewing: Bool, enableDebugActions: Bool, isSideList: Bool) {
@@ -370,6 +371,9 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         self.globalControlPanelsContextStateDisposable?.dispose()
         self.badgeDisposable?.dispose()
         self.pendingInlineDisposable.dispose()
+        if let safegramStoriesObserver = self.safegramStoriesObserver {
+            NotificationCenter.default.removeObserver(safegramStoriesObserver)
+        }
     }
 
     override public func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {

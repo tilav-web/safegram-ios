@@ -52,8 +52,8 @@ public func dateFillNeedsBlur(theme: PresentationTheme, wallpaper: TelegramWallp
 }
 
 public let defaultServiceBackgroundColor = UIColor(rgb: 0x000000, alpha: 0.2)
-public let defaultPresentationTheme = makeDefaultDayPresentationTheme(serviceBackgroundColor: defaultServiceBackgroundColor, day: false, preview: false)
 public let defaultDayAccentColor = UIColor(rgb: 0x10B981)
+public let defaultPresentationTheme = makeDefaultDayPresentationTheme(serviceBackgroundColor: defaultServiceBackgroundColor, day: false, preview: false)
 
 public func customizeDefaultDayTheme(theme: PresentationTheme, editing: Bool, title: String?, accentColor: UIColor?, outgoingAccentColor: UIColor?, backgroundColors: [UInt32], bubbleColors: [UInt32], animateBubbleColors: Bool?, wallpaper forcedWallpaper: TelegramWallpaper? = nil, serviceBackgroundColor: UIColor?) -> PresentationTheme {
     if (theme.referenceTheme != .day && theme.referenceTheme != .dayClassic) {
@@ -68,6 +68,20 @@ public func customizeDefaultDayTheme(theme: PresentationTheme, editing: Bool, ti
     var chat = theme.chat
     var actionSheet = theme.actionSheet
     
+    var accentColor = accentColor
+    if let initialAccentColor = accentColor, initialAccentColor.alpha < 0.05 {
+        let rgb = initialAccentColor.rgb
+        accentColor = (rgb == 0 || rgb == 0xffffff) ? nil : UIColor(rgb: rgb)
+    }
+    if let initialAccentColor = accentColor, initialAccentColor.lightness > 0.705 {
+        let hsb = initialAccentColor.hsb
+        if hsb.1 < 0.15 {
+            accentColor = defaultDayAccentColor
+        } else {
+            accentColor = UIColor(hue: hsb.0, saturation: min(1.0, hsb.1 * 1.1), brightness: min(hsb.2, 0.6), alpha: 1.0)
+        }
+    }
+
     var outgoingAccent: UIColor?
     var suggestedWallpaper: TelegramWallpaper?
     
@@ -100,12 +114,6 @@ public func customizeDefaultDayTheme(theme: PresentationTheme, editing: Bool, ti
         }
     } else {
         outgoingAccent = outgoingAccentColor
-    }
-    
-    var accentColor = accentColor
-    if let initialAccentColor = accentColor, initialAccentColor.lightness > 0.705 {
-        let hsb = initialAccentColor.hsb
-        accentColor = UIColor(hue: hsb.0, saturation: min(1.0, hsb.1 * 1.1), brightness: min(hsb.2, 0.6), alpha: 1.0)
     }
     
     if let accentColor = accentColor {

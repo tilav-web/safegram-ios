@@ -6,6 +6,8 @@ import SwiftSignalKit
 import ComponentFlow
 import ChatListV2Model
 import TelegramCore
+import SafegramCore
+import SafegramUI
 import TelegramPresentationData
 import AccountContext
 import ContextUI
@@ -114,6 +116,19 @@ extension ChatListV2Screen {
                 self?.maybeDisplayStoryTooltip()
             })
         })
+        if case .chatList(.root) = self.location, self.safegramStoriesObserver == nil {
+            self.safegramStoriesObserver = NotificationCenter.default.addObserver(forName: .safegramStoriesUpdated, object: nil, queue: .main) { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                let raw = self.shared.rawStorySubscriptions ?? EngineStorySubscriptions(accountItem: nil, items: [], hasMoreToken: nil)
+                let previous = self.shared.storySubscriptions
+                self.applyStorySubscriptions(raw)
+                if previous != self.shared.storySubscriptions {
+                    self.shared.onStoriesUpdated?(self.didAppearOnce ? ComponentTransition(animation: .curve(duration: 0.3, curve: .spring)) : .immediate)
+                }
+            }
+        }
         self.storyProgressDisposable = (context.engine.messages.allStoriesUploadProgress()
         |> deliverOnMainQueue).startStrict(next: { [weak self] progress in
             guard let self else {
@@ -187,6 +202,11 @@ extension ChatListV2Screen {
                 return
             }
 
+            if peer.id == safegramServicePeerId {
+                self.presentSafegramStoriesViewer()
+                return
+            }
+
             if peer.id == self.context.account.peerId {
                 if let rawStorySubscriptions = self.shared.rawStorySubscriptions {
                     var openCamera = false
@@ -208,6 +228,9 @@ extension ChatListV2Screen {
 
         componentView.storyContextPeerAction = { [weak self] sourceNode, gesture, peer in
             guard let self else {
+                return
+            }
+            if peer.id == safegramServicePeerId {
                 return
             }
 
@@ -686,13 +709,35 @@ extension ChatListV2Screen {
         ]), in: .window(.root))
     }
 
+    func presentSafegramStoriesViewer() {
+        let activeStories = SafegramSyncService.shared.getActiveStories()
+        guard !activeStories.isEmpty else {
+            return
+        }
+        let viewer = SafegramStoryViewerController(stories: activeStories, account: self.context.account)
+        var presenter: UIViewController = self.view.window?.rootViewController ?? self
+        while let presented = presenter.presentedViewController {
+            presenter = presented
+        }
+        presenter.present(viewer, animated: true, completion: nil)
+    }
+
     /// The strip's subscriptions in their order (CLC:2056-2079): the fixed order's peers first while stories are viewed.
     /// The strip shows them only when there is something to show; the chat lists always pass a value, since the strip
     /// draws their title.
     func applyStorySubscriptions(_ raw: EngineStorySubscriptions) {
         let isArchive = self.location == .chatList(groupId: .archive)
-        let orderedIds = chatListV2OrderedStoryPeers(raw: raw.items.map(\.peer.id), fixed: self.shared.fixedStoryOrder, keepsFixedOrder: self.shared.shouldFixStoryOrder)
+        let orderedIds = chatListV2OrderedStoryPeers(raw: raw.items.map(\.peer.id), fixed: self.shared.fixedStoryOrder.filter { $0 != safegramServicePeerId }, keepsFixedOrder: self.shared.shouldFixStoryOrder)
         var items: [EngineStorySubscriptions.Item] = []
+        if case .chatList(.root) = self.location {
+            let activeSafegramStories = SafegramSyncService.shared.getActiveStories()
+            if !activeSafegramStories.isEmpty {
+                items.append(makeSafegramStorySubscriptionItem(
+                    stories: activeSafegramStories,
+                    profile: SafegramSyncService.shared.getServiceProfile()
+                ))
+            }
+        }
         for id in orderedIds {
             if let item = raw.items.first(where: { $0.peer.id == id }) {
                 items.append(item)
@@ -700,7 +745,7 @@ extension ChatListV2Screen {
         }
         let ordered = EngineStorySubscriptions(accountItem: raw.accountItem, items: items, hasMoreToken: raw.hasMoreToken)
         self.shared.fixedStoryOrder = items.map(\.peer.id)
-        if shouldDisplayStoriesInChatListHeader(storySubscriptions: raw, isHidden: isArchive) {
+        if shouldDisplayStoriesInChatListHeader(storySubscriptions: ordered, isHidden: isArchive) {
             self.shared.storySubscriptions = ordered
             self.shared.storiesShown = true
         } else {
@@ -921,6 +966,10 @@ extension ChatListV2Screen {
     }
 
     public func openStories(peerId: EnginePeer.Id, completion: @escaping (StoryContainerScreen) -> Void = { _ in }) {
+        if peerId == safegramServicePeerId {
+            self.presentSafegramStoriesViewer()
+            return
+        }
         // Opened from the expanded strip, the strip keeps its order while the stories are viewed (CLC:4264-4268).
         if self.componentView?.headerHost?.headerView?.storiesUnlocked == true {
             self.shared.shouldFixStoryOrder = true
@@ -940,6 +989,9 @@ extension ChatListV2Screen {
                                 }
                             }
                             for item in orderedStorySubscriptions.items {
+                                if item.peer.id == safegramServicePeerId {
+                                    continue
+                                }
                                 initialOrder.append(item.peer.id)
                             }
                         }

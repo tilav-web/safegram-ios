@@ -1,23 +1,32 @@
 import Foundation
 import UIKit
 import AVFoundation
+import SwiftSignalKit
+import TelegramCore
 import SafegramCore
 
 public final class SafegramStoryViewerController: UIViewController {
     private let stories: [SafegramStoryItem]
+    private let account: Account?
     private var currentIndex: Int = 0
     private var isPaused: Bool = false
+    private var isMuted: Bool = false
     private var likedStoryIds: Set<String> = []
     private var elapsed: TimeInterval = 0.0
     private var currentDuration: TimeInterval = 5.0
     private var progressTimer: Timer?
 
     private let mediaContainer = UIView()
+    private let textCardBackground = CAGradientLayer()
+    private let textOnlyScrollView = UIScrollView()
+    private let textOnlyLabel = UILabel()
     private let imageView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .large)
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
     private var imageTask: URLSessionDataTask?
+    private let channelMediaDisposable = MetaDisposable()
+    private var tempVideoUrl: URL?
 
     private let topGradient = CAGradientLayer()
     private let bottomGradient = CAGradientLayer()
@@ -26,14 +35,16 @@ public final class SafegramStoryViewerController: UIViewController {
 
     private let avatarBadge = UILabel()
     private let titleLabel = UILabel()
+    private let muteButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
 
     private let captionLabel = UILabel()
     private let ctaButton = UIButton(type: .system)
     private let likeButton = UIButton(type: .system)
 
-    public init(stories: [SafegramStoryItem], initialIndex: Int = 0) {
+    public init(stories: [SafegramStoryItem], account: Account? = nil, initialIndex: Int = 0) {
         self.stories = stories
+        self.account = account
         self.currentIndex = max(0, min(initialIndex, max(0, stories.count - 1)))
         super.init(nibName: nil, bundle: nil)
         self.modalPresentationStyle = .overFullScreen
@@ -58,6 +69,7 @@ public final class SafegramStoryViewerController: UIViewController {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        self.textCardBackground.frame = self.mediaContainer.bounds
         self.playerLayer?.frame = self.mediaContainer.bounds
         self.topGradient.frame = CGRect(x: 0.0, y: 0.0, width: self.view.bounds.width, height: 150.0)
         self.bottomGradient.frame = CGRect(x: 0.0, y: self.view.bounds.height - 260.0, width: self.view.bounds.width, height: 260.0)
@@ -77,6 +89,28 @@ public final class SafegramStoryViewerController: UIViewController {
         self.mediaContainer.translatesAutoresizingMaskIntoConstraints = false
         self.mediaContainer.backgroundColor = .black
         self.view.addSubview(self.mediaContainer)
+
+        self.textCardBackground.colors = [
+            UIColor(red: 0.04, green: 0.18, blue: 0.14, alpha: 1.0).cgColor,
+            UIColor(red: 0.05, green: 0.30, blue: 0.23, alpha: 1.0).cgColor,
+            UIColor(red: 0.02, green: 0.37, blue: 0.27, alpha: 1.0).cgColor
+        ]
+        self.textCardBackground.startPoint = CGPoint(x: 0.0, y: 0.0)
+        self.textCardBackground.endPoint = CGPoint(x: 1.0, y: 1.0)
+        self.textCardBackground.isHidden = true
+        self.mediaContainer.layer.addSublayer(self.textCardBackground)
+
+        self.textOnlyScrollView.translatesAutoresizingMaskIntoConstraints = false
+        self.textOnlyScrollView.isHidden = true
+        self.textOnlyScrollView.showsVerticalScrollIndicator = false
+        self.mediaContainer.addSubview(self.textOnlyScrollView)
+
+        self.textOnlyLabel.translatesAutoresizingMaskIntoConstraints = false
+        self.textOnlyLabel.textColor = .white
+        self.textOnlyLabel.font = UIFont.systemFont(ofSize: 18.0, weight: .semibold)
+        self.textOnlyLabel.textAlignment = .center
+        self.textOnlyLabel.numberOfLines = 0
+        self.textOnlyScrollView.addSubview(self.textOnlyLabel)
 
         self.imageView.translatesAutoresizingMaskIntoConstraints = false
         self.imageView.contentMode = .scaleAspectFit
@@ -124,6 +158,12 @@ public final class SafegramStoryViewerController: UIViewController {
         self.titleLabel.font = UIFont.systemFont(ofSize: 15.0, weight: .semibold)
         self.view.addSubview(self.titleLabel)
 
+        self.muteButton.translatesAutoresizingMaskIntoConstraints = false
+        self.muteButton.tintColor = .white
+        self.muteButton.isHidden = true
+        self.muteButton.addTarget(self, action: #selector(self.muteTapped), for: .touchUpInside)
+        self.view.addSubview(self.muteButton)
+
         self.closeButton.translatesAutoresizingMaskIntoConstraints = false
         self.closeButton.setTitle("✕", for: .normal)
         self.closeButton.setTitleColor(.white, for: .normal)
@@ -167,6 +207,16 @@ public final class SafegramStoryViewerController: UIViewController {
             self.imageView.leadingAnchor.constraint(equalTo: self.mediaContainer.leadingAnchor),
             self.imageView.trailingAnchor.constraint(equalTo: self.mediaContainer.trailingAnchor),
 
+            self.textOnlyScrollView.topAnchor.constraint(equalTo: safe.topAnchor, constant: 86.0),
+            self.textOnlyScrollView.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -90.0),
+            self.textOnlyScrollView.leadingAnchor.constraint(equalTo: self.mediaContainer.leadingAnchor, constant: 24.0),
+            self.textOnlyScrollView.trailingAnchor.constraint(equalTo: self.mediaContainer.trailingAnchor, constant: -24.0),
+
+            self.textOnlyLabel.topAnchor.constraint(equalTo: self.textOnlyScrollView.contentLayoutGuide.topAnchor, constant: 20.0),
+            self.textOnlyLabel.bottomAnchor.constraint(equalTo: self.textOnlyScrollView.contentLayoutGuide.bottomAnchor, constant: -20.0),
+            self.textOnlyLabel.leadingAnchor.constraint(equalTo: self.textOnlyScrollView.frameLayoutGuide.leadingAnchor),
+            self.textOnlyLabel.trailingAnchor.constraint(equalTo: self.textOnlyScrollView.frameLayoutGuide.trailingAnchor),
+
             self.spinner.centerXAnchor.constraint(equalTo: self.mediaContainer.centerXAnchor),
             self.spinner.centerYAnchor.constraint(equalTo: self.mediaContainer.centerYAnchor),
 
@@ -182,7 +232,12 @@ public final class SafegramStoryViewerController: UIViewController {
 
             self.titleLabel.centerYAnchor.constraint(equalTo: self.avatarBadge.centerYAnchor),
             self.titleLabel.leadingAnchor.constraint(equalTo: self.avatarBadge.trailingAnchor, constant: 10.0),
-            self.titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: self.closeButton.leadingAnchor, constant: -10.0),
+            self.titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: self.muteButton.leadingAnchor, constant: -8.0),
+
+            self.muteButton.centerYAnchor.constraint(equalTo: self.avatarBadge.centerYAnchor),
+            self.muteButton.trailingAnchor.constraint(equalTo: self.closeButton.leadingAnchor, constant: -4.0),
+            self.muteButton.widthAnchor.constraint(equalToConstant: 36.0),
+            self.muteButton.heightAnchor.constraint(equalToConstant: 36.0),
 
             self.closeButton.centerYAnchor.constraint(equalTo: self.avatarBadge.centerYAnchor),
             self.closeButton.trailingAnchor.constraint(equalTo: self.view.trailingAnchor, constant: -12.0),
@@ -224,10 +279,58 @@ public final class SafegramStoryViewerController: UIViewController {
         self.progressTimer = nil
         self.imageTask?.cancel()
         self.imageTask = nil
+        self.channelMediaDisposable.set(nil)
         self.player?.pause()
         self.player = nil
         self.playerLayer?.removeFromSuperlayer()
         self.playerLayer = nil
+        if let tempUrl = self.tempVideoUrl {
+            try? FileManager.default.removeItem(at: tempUrl)
+            self.tempVideoUrl = nil
+        }
+    }
+
+    private func showTextFallback(for story: SafegramStoryItem) {
+        self.spinner.stopAnimating()
+        self.muteButton.isHidden = true
+        self.imageView.isHidden = true
+        self.captionLabel.isHidden = true
+        self.textCardBackground.isHidden = false
+        self.textOnlyScrollView.isHidden = false
+        let text = (story.caption?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? story.caption!
+            : (story.channelTitle.isEmpty ? "Safegram" : story.channelTitle)
+        self.textOnlyLabel.text = text
+    }
+
+    private func playVideo(url: URL) {
+        self.textCardBackground.isHidden = true
+        self.textOnlyScrollView.isHidden = true
+        self.imageView.isHidden = true
+        let avPlayer = AVPlayer(url: url)
+        avPlayer.isMuted = self.isMuted
+        let layer = AVPlayerLayer(player: avPlayer)
+        layer.videoGravity = .resizeAspect
+        layer.frame = self.mediaContainer.bounds
+        self.mediaContainer.layer.insertSublayer(layer, above: self.imageView.layer)
+        self.player = avPlayer
+        self.playerLayer = layer
+        self.muteButton.isHidden = false
+        self.updateMuteButton()
+        avPlayer.play()
+        self.spinner.stopAnimating()
+    }
+
+    private func updateMuteButton() {
+        let symbol = self.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill"
+        let config = UIImage.SymbolConfiguration(pointSize: 16.0, weight: .semibold)
+        self.muteButton.setImage(UIImage(systemName: symbol, withConfiguration: config), for: .normal)
+    }
+
+    @objc private func muteTapped() {
+        self.isMuted.toggle()
+        self.player?.isMuted = self.isMuted
+        self.updateMuteButton()
     }
 
     private func showStory(at index: Int) {
@@ -268,40 +371,72 @@ public final class SafegramStoryViewerController: UIViewController {
         self.currentDuration = TimeInterval(max(5, story.durationSeconds))
         self.elapsed = 0.0
         self.imageView.image = nil
+        self.imageView.isHidden = false
+        self.textCardBackground.isHidden = true
+        self.textOnlyScrollView.isHidden = true
+        self.muteButton.isHidden = true
         self.spinner.startAnimating()
 
-        let resolvedMediaUrlString: String
-        if story.mediaUrl.hasPrefix("/") {
-            resolvedMediaUrlString = "\(SafegramSyncService.defaultBaseUrl)\(story.mediaUrl)"
-        } else {
-            resolvedMediaUrlString = story.mediaUrl
-        }
-        if let mediaUrl = URL(string: resolvedMediaUrlString) {
-            if story.mediaType.lowercased() == "video" {
-                let avPlayer = AVPlayer(url: mediaUrl)
-                let layer = AVPlayerLayer(player: avPlayer)
-                layer.videoGravity = .resizeAspect
-                layer.frame = self.mediaContainer.bounds
-                self.mediaContainer.layer.insertSublayer(layer, above: self.imageView.layer)
-                self.player = avPlayer
-                self.playerLayer = layer
-                avPlayer.play()
-                self.spinner.stopAnimating()
-            } else {
-                let task = URLSession.shared.dataTask(with: mediaUrl) { [weak self] data, _, _ in
-                    DispatchQueue.main.async {
-                        guard let self = self, self.currentIndex == index else { return }
-                        self.spinner.stopAnimating()
-                        if let data = data, let img = UIImage(data: data) {
-                            self.imageView.image = img
-                        }
+        let trimmedMediaUrl = story.mediaUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isTextOnly = story.mediaType.lowercased() == "text"
+        let hasDirectTelegramChannel = !isTextOnly && trimmedMediaUrl.isEmpty && !(story.channelUsername ?? "").isEmpty && (story.telegramMessageId ?? 0) > 0
+
+        if isTextOnly {
+            self.showTextFallback(for: story)
+        } else if hasDirectTelegramChannel, let account = self.account, let chUsername = story.channelUsername, let tgMsgId = story.telegramMessageId {
+            self.channelMediaDisposable.set((safegramFetchChannelStoryMedia(account: account, channelUsername: chUsername, messageId: Int32(tgMsgId))
+            |> deliverOnMainQueue).start(next: { [weak self] result in
+                guard let self, self.currentIndex == index else { return }
+                guard let result = result else {
+                    self.showTextFallback(for: story)
+                    return
+                }
+                if result.isVideo {
+                    let tempUrl = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sg_story_\(UUID().uuidString).mp4")
+                    try? FileManager.default.removeItem(at: tempUrl)
+                    do {
+                        try FileManager.default.createSymbolicLink(at: tempUrl, withDestinationURL: URL(fileURLWithPath: result.path))
+                        self.tempVideoUrl = tempUrl
+                        self.playVideo(url: tempUrl)
+                    } catch {
+                        self.playVideo(url: URL(fileURLWithPath: result.path))
+                    }
+                } else {
+                    self.spinner.stopAnimating()
+                    if let img = UIImage(contentsOfFile: result.path) {
+                        self.imageView.image = img
+                    } else {
+                        self.showTextFallback(for: story)
                     }
                 }
-                self.imageTask = task
-                task.resume()
+            }))
+        } else if !trimmedMediaUrl.isEmpty {
+            let resolvedMediaUrlString = trimmedMediaUrl.hasPrefix("/")
+                ? "\(SafegramSyncService.defaultBaseUrl)\(trimmedMediaUrl)"
+                : trimmedMediaUrl
+            if let mediaUrl = URL(string: resolvedMediaUrlString) {
+                if story.mediaType.lowercased() == "video" {
+                    self.playVideo(url: mediaUrl)
+                } else {
+                    let task = URLSession.shared.dataTask(with: mediaUrl) { [weak self] data, _, _ in
+                        DispatchQueue.main.async {
+                            guard let self = self, self.currentIndex == index else { return }
+                            self.spinner.stopAnimating()
+                            if let data = data, let img = UIImage(data: data) {
+                                self.imageView.image = img
+                            } else {
+                                self.showTextFallback(for: story)
+                            }
+                        }
+                    }
+                    self.imageTask = task
+                    task.resume()
+                }
+            } else {
+                self.showTextFallback(for: story)
             }
         } else {
-            self.spinner.stopAnimating()
+            self.showTextFallback(for: story)
         }
 
         self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in

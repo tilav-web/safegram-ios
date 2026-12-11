@@ -53,6 +53,25 @@ public func safegramInjectServiceMessages(
             return updated
         })
 
+        let bioText = (profile?.bio?.isEmpty == false)
+            ? profile!.bio!
+            : SafegramConfig.tr(
+                uz: "Safegram rasmiy xizmat va kiber-xavfsizlik xabarnomalari",
+                ru: "Официальные уведомления и оповещения безопасности Safegram",
+                en: "Official Safegram service and cybersecurity notifications"
+            )
+        transaction.updatePeerCachedData(peerIds: Set([safegramServicePeerId])) { _, current in
+            let base = (current as? CachedUserData) ?? CachedUserData()
+            return base.withUpdatedAbout(bioText).withUpdatedBusinessIntro(nil)
+        }
+        transaction.removeHole(
+            peerId: safegramServicePeerId,
+            threadId: nil,
+            namespace: Namespaces.Message.Cloud,
+            space: .everywhere,
+            range: 1 ... (Int32.max - 1)
+        )
+
         guard !messages.isEmpty else {
             return
         }
@@ -172,4 +191,112 @@ public func makeSafegramStorySubscriptionItem(
         unseenCount: unseenCount,
         lastTimestamp: Int32(Date().timeIntervalSince1970)
     )
+}
+
+/// Resolves a Telegram channel post referenced by a Safegram Story (`channelUsername` + `telegramMessageId`)
+/// and fetches its photo or video file into MediaBox, returning `(localFilePath, isVideo)`.
+public func safegramFetchChannelStoryMedia(
+    account: Account,
+    channelUsername: String,
+    messageId: Int32
+) -> Signal<(path: String, isVideo: Bool)?, NoError> {
+    let cleanUsername = channelUsername.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "@", with: "")
+    guard !cleanUsername.isEmpty, messageId > 0 else {
+        return .single(nil)
+    }
+
+    let engine = TelegramEngine(account: account)
+    return engine.peers.resolvePeerByName(name: cleanUsername, referrer: nil)
+    |> mapToSignal { result -> Signal<PeerId?, NoError> in
+        switch result {
+        case .progress:
+            return .complete()
+        case let .result(peer):
+            return .single(peer?.id)
+        }
+    }
+    |> take(1)
+    |> mapToSignal { peerId -> Signal<(path: String, isVideo: Bool)?, NoError> in
+        guard let peerId else {
+            return .single(nil)
+        }
+        let targetMessageId = MessageId(peerId: peerId, namespace: Namespaces.Message.Cloud, id: messageId)
+        return engine.messages.getMessagesLoadIfNecessary([targetMessageId], strategy: .cloud(skipLocal: false))
+        |> `catch` { _ -> Signal<GetMessagesResult, NoError> in
+            return .single(.result([]))
+        }
+        |> mapToSignal { res -> Signal<(path: String, isVideo: Bool)?, NoError> in
+            switch res {
+            case .progress:
+                return .complete()
+            case let .result(messages):
+                guard let msg = messages.first else {
+                    return .single(nil)
+                }
+                for media in msg.media {
+                    if let file = media as? TelegramMediaFile {
+                        let isVideo = file.mimeType.hasPrefix("video/") || file.attributes.contains(where: { attr in
+                            if case .Video = attr { return true }
+                            return false
+                        })
+                        let ref = MediaResourceReference.media(
+                            media: AnyMediaReference.message(message: MessageReference(msg), media: file),
+                            resource: file.resource
+                        )
+                        return Signal<(path: String, isVideo: Bool)?, NoError> { subscriber in
+                            let fetchDisposable = fetchedMediaResource(
+                                mediaBox: account.postbox.mediaBox,
+                                userLocation: .peer(peerId),
+                                userContentType: isVideo ? .video : .file,
+                                reference: ref
+                            ).start()
+                            let dataDisposable = account.postbox.mediaBox.resourceData(
+                                file.resource,
+                                option: .complete(waitUntilFetchStatus: true)
+                            ).start(next: { data in
+                                if data.complete {
+                                    subscriber.putNext((path: data.path, isVideo: isVideo))
+                                    subscriber.putCompletion()
+                                }
+                            })
+                            return ActionDisposable {
+                                fetchDisposable.dispose()
+                                dataDisposable.dispose()
+                            }
+                        }
+                    } else if let image = media as? TelegramMediaImage,
+                              let largest = largestImageRepresentation(image.representations) {
+                        let ref = MediaResourceReference.media(
+                            media: AnyMediaReference.message(message: MessageReference(msg), media: image),
+                            resource: largest.resource
+                        )
+                        return Signal<(path: String, isVideo: Bool)?, NoError> { subscriber in
+                            let fetchDisposable = fetchedMediaResource(
+                                mediaBox: account.postbox.mediaBox,
+                                userLocation: .peer(peerId),
+                                userContentType: .image,
+                                reference: ref
+                            ).start()
+                            let dataDisposable = account.postbox.mediaBox.resourceData(
+                                largest.resource,
+                                option: .complete(waitUntilFetchStatus: true)
+                            ).start(next: { data in
+                                if data.complete {
+                                    subscriber.putNext((path: data.path, isVideo: false))
+                                    subscriber.putCompletion()
+                                }
+                            })
+                            return ActionDisposable {
+                                fetchDisposable.dispose()
+                                dataDisposable.dispose()
+                            }
+                        }
+                    }
+                }
+                return .single(nil)
+            }
+        }
+        |> take(1)
+    }
 }

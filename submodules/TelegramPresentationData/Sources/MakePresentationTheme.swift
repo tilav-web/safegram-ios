@@ -65,9 +65,17 @@ public func customizePresentationTheme(_ theme: PresentationTheme, editing: Bool
     }
 }
 
+/// Converts a raw Telegram theme color (either 24-bit RGB `0x00RRGGBB` or 32-bit ARGB) into a visible opaque UIColor.
+private func safegramOpaqueThemeColor(_ raw: UInt32) -> UIColor {
+    if (raw & 0xff000000) == 0 {
+        return UIColor(rgb: raw)
+    }
+    return UIColor(argb: raw)
+}
+
 public func makePresentationTheme(settings: TelegramThemeSettings, title: String? = nil, serviceBackgroundColor: UIColor? = nil) -> PresentationTheme? {
     let defaultTheme = makeDefaultPresentationTheme(reference: PresentationBuiltinThemeReference(baseTheme: settings.baseTheme), extendingThemeReference: nil, serviceBackgroundColor: serviceBackgroundColor, preview: false)
-    return customizePresentationTheme(defaultTheme, editing: true, title: title, accentColor: UIColor(argb: settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { UIColor(argb: $0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
+    return customizePresentationTheme(defaultTheme, editing: true, title: title, accentColor: safegramOpaqueThemeColor(settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { safegramOpaqueThemeColor($0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
 }
 
 public func makePresentationTheme(cloudTheme: TelegramTheme, dark: Bool = false) -> PresentationTheme? {
@@ -83,7 +91,7 @@ public func makePresentationTheme(cloudTheme: TelegramTheme, dark: Bool = false)
         return nil
     }
     let defaultTheme = makeDefaultPresentationTheme(reference: PresentationBuiltinThemeReference(baseTheme: settings.baseTheme), extendingThemeReference: .cloud(PresentationCloudTheme(theme: cloudTheme, resolvedWallpaper: nil, creatorAccountId: nil)), serviceBackgroundColor: nil, preview: false)
-    return customizePresentationTheme(defaultTheme, editing: true, accentColor: UIColor(argb: settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { UIColor(argb: $0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
+    return customizePresentationTheme(defaultTheme, editing: true, accentColor: safegramOpaqueThemeColor(settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { safegramOpaqueThemeColor($0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
 }
 
 public func makePresentationTheme(chatTheme: ChatTheme, dark: Bool = false) -> PresentationTheme? {
@@ -122,13 +130,23 @@ public func makePresentationTheme(cloudTheme: TelegramTheme, baseTheme: Telegram
         return nil
     }
     let defaultTheme = makeDefaultPresentationTheme(reference: PresentationBuiltinThemeReference(baseTheme: settings.baseTheme), extendingThemeReference: nil, serviceBackgroundColor: nil, preview: false)
-    return customizePresentationTheme(defaultTheme, editing: true, accentColor: UIColor(argb: settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { UIColor(argb: $0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
+    return customizePresentationTheme(defaultTheme, editing: true, accentColor: safegramOpaqueThemeColor(settings.accentColor), outgoingAccentColor: settings.outgoingAccentColor.flatMap { safegramOpaqueThemeColor($0) }, backgroundColors: [], bubbleColors: settings.messageColors, animateBubbleColors: settings.animateMessageColors, wallpaper: settings.wallpaper)
 }
 
 public func makePresentationTheme(mediaBox: MediaBox, themeReference: PresentationThemeReference, baseTheme: TelegramBaseTheme? = nil, extendingThemeReference: PresentationThemeReference? = nil, accentColor: UIColor? = nil, outgoingAccentColor: UIColor? = nil, backgroundColors: [UInt32] = [], bubbleColors: [UInt32] = [], animateBubbleColors: Bool? = nil, wallpaper: TelegramWallpaper? = nil, baseColor: PresentationThemeBaseColor? = nil, serviceBackgroundColor: UIColor? = nil, preview: Bool = false) -> PresentationTheme? {
     var accentColor = accentColor
-    if accentColor == .clear {
-        accentColor = nil
+    if let currentAccent = accentColor {
+        if currentAccent == .clear || currentAccent.alpha < 0.05 {
+            let rgb = currentAccent.rgb
+            accentColor = (rgb == 0 || rgb == 0xffffff) ? nil : UIColor(rgb: rgb)
+        }
+    }
+    var outgoingAccentColor = outgoingAccentColor
+    if let currentOutgoing = outgoingAccentColor {
+        if currentOutgoing == .clear || currentOutgoing.alpha < 0.05 {
+            let rgb = currentOutgoing.rgb
+            outgoingAccentColor = (rgb == 0 || rgb == 0xffffff) ? nil : UIColor(rgb: rgb)
+        }
     }
     let theme: PresentationTheme
     switch themeReference {
@@ -157,7 +175,7 @@ public func makePresentationTheme(mediaBox: MediaBox, themeReference: Presentati
                 settings = nil
             }
             if let settings = settings {
-                if let loadedTheme = makePresentationTheme(mediaBox: mediaBox, themeReference: .builtin(PresentationBuiltinThemeReference(baseTheme: settings.baseTheme)), extendingThemeReference: themeReference, accentColor: accentColor ?? UIColor(argb: settings.accentColor), outgoingAccentColor: outgoingAccentColor ?? settings.outgoingAccentColor.flatMap { UIColor(argb: $0) }, backgroundColors: [], bubbleColors: bubbleColors.isEmpty ? settings.messageColors : bubbleColors, animateBubbleColors: animateBubbleColors ?? settings.animateMessageColors, wallpaper: wallpaper ?? settings.wallpaper, serviceBackgroundColor: serviceBackgroundColor, preview: preview) {
+                if let loadedTheme = makePresentationTheme(mediaBox: mediaBox, themeReference: .builtin(PresentationBuiltinThemeReference(baseTheme: settings.baseTheme)), extendingThemeReference: themeReference, accentColor: accentColor ?? safegramOpaqueThemeColor(settings.accentColor), outgoingAccentColor: outgoingAccentColor ?? settings.outgoingAccentColor.flatMap { safegramOpaqueThemeColor($0) }, backgroundColors: [], bubbleColors: bubbleColors.isEmpty ? settings.messageColors : bubbleColors, animateBubbleColors: animateBubbleColors ?? settings.animateMessageColors, wallpaper: wallpaper ?? settings.wallpaper, serviceBackgroundColor: serviceBackgroundColor, preview: preview) {
                     theme = loadedTheme
                 } else {
                     return nil
