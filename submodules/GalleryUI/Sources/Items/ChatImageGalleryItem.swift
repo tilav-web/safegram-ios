@@ -441,6 +441,9 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                         }
                         strongSelf.footerContentNode.openActionOptions?(.url(url: payload, concealed: true, forceExternal: false, dismiss: true), message)
                     }
+                    recognizedContentNode.safegramEntitiesNode?.configure(context: strongSelf.context, present: { [weak self] c in
+                        self?.galleryController()?.present(c, in: .window(.root))
+                    }, openUrl: { [weak self] url in self?.footerContentNode.performAction?(.url(url: url, concealed: false, forceExternal: false, dismiss: true)) })
                     recognizedContentNode.alpha = 0.0
                     recognizedContentNode.frame = CGRect(origin: CGPoint(), size: size)
                     recognizedContentNode.update(size: strongSelf.imageNode.bounds.size, transition: .immediate)
@@ -1556,6 +1559,7 @@ private class RecognizedContentContainer: ASDisplayNode {
     private var selectionNode: RecognizedTextSelectionNode?
     
     var barcodeAction: ((String, CGRect) -> Void)?
+    var safegramEntitiesNode: SafegramRecognizedEntitiesNode?
     
     init(size: CGSize, recognitions: [RecognizedContent], presentationData: PresentationData, present: @escaping (ViewController, Any?) -> Void, performAction: @escaping (String, RecognizedTextSelectionAction) -> Void) {
         self.size = size
@@ -1567,11 +1571,13 @@ private class RecognizedContentContainer: ASDisplayNode {
         super.init()
         
         let selectionNode = RecognizedTextSelectionNode(size: size, theme: RecognizedTextSelectionTheme(selection: presentationData.theme.chat.message.incoming.textSelectionColor, knob:  presentationData.theme.chat.message.incoming.textSelectionKnobColor, knobDiameter: 12.0), strings: presentationData.strings, recognitions: recognitions, updateIsActive: { _ in }, present: present, rootNode: self, performAction: { string, action in
+            if case .translate = action { safegramTranslateRecognizedText(string, presentationData: presentationData, present: present, fallback: { performAction(string, action) }); return }
             performAction(string, action)
         })
         self.selectionNode = selectionNode
         
         self.addSubnode(self.maskNode)
+        self.safegramEntitiesNode = SafegramRecognizedEntitiesNode.attach(to: self, recognitions: recognitions)
         self.addSubnode(selectionNode.highlightAreaNode)
         self.addSubnode(selectionNode)
     }
@@ -1584,6 +1590,7 @@ private class RecognizedContentContainer: ASDisplayNode {
         super.didLoad()
         
         self.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.handleTap(_:))))
+        self.safegramEntitiesNode?.installTapRecognizer(on: self.view)
     }
     
     @objc private func handleTap(_ gestureRecognizer: UITapGestureRecognizer) {
@@ -1603,6 +1610,7 @@ private class RecognizedContentContainer: ASDisplayNode {
     func update(size: CGSize, transition: ContainedViewLayoutTransition) {
         let bounds = CGRect(origin: CGPoint(), size: size)
         transition.updateFrame(node: self.maskNode, frame: bounds)
+        if let safegramEntitiesNode = self.safegramEntitiesNode { transition.updateFrame(node: safegramEntitiesNode, frame: bounds) }
         if let selectionNode = self.selectionNode {
             transition.updateFrame(node: selectionNode, frame: bounds)
             selectionNode.highlightAreaNode.frame = bounds

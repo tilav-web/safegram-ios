@@ -489,6 +489,10 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
         default:
             break
         }
+        if safegramUsesFreeTranslation(context: context) { // Safegram: free translation
+            translateButtonAvailable = true
+            chatTranslationAvailable = true
+        }
         
         let previousState = Atomic<LocalizationListState?>(value: nil)
         let previousEntriesHolder = Atomic<([LanguageListEntry], PresentationTheme, PresentationStrings)?>(value: nil)
@@ -506,7 +510,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
                 return
             }
             
-            let isPremium = peer?.isPremium ?? false
+            let isPremium = safegramTranslationAllowed(isPremium: peer?.isPremium ?? false) // Safegram: translation settings without Premium
                         
             var entries: [LanguageListEntry] = []
             var activeLanguageCode: String?

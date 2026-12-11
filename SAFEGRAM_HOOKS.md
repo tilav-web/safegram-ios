@@ -60,7 +60,9 @@ on a branch of `main` (both histories are in this repo, so the 3-way blobs exist
 | `submodules/ChatListUI/BUILD:20,157` | deps SafegramCore, SafegramUI (lib + tests) | |
 | `submodules/TelegramUI/BUILD:220` | deps SafegramCore, SafegramUI | |
 | `submodules/TextFormat/BUILD:17` | dep SafegramCore | |
+| `submodules/GalleryUI/BUILD:81-82` | deps SafegramCore, SafegramUI | image entities + translate in the photo gallery (SafegramUI does not depend on GalleryUI, checked 2026-12-11) |
 | `submodules/WebUI/BUILD:19` | dep SafegramCore | |
+| `submodules/TranslateUI/BUILD:45` | dep SafegramCore | free translation (`SafegramTranslator`) |
 | `submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/BUILD:17` | dep SafegramCore | |
 | `submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD:20` | deps SafegramCore, SafegramUI | |
 | `submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD:14` | deps AlertUI, SafegramCore, SafegramUI | |
@@ -151,6 +153,19 @@ use `.postbox`.
 | `WebUI/Sources/WebAppWebView.swift:121-162,167,221-228,262-306` | Mini App OTP web shield: injected JS, `safegramOtpShield` message handler, red warning banner | `SafegramLinkSecurity.matchesActiveOtp`, `SafegramConfig.tr` | **~100** (skipped: OTP code) |
 | `AvatarNode/Sources/AvatarNode.swift:30-35,144,149,243,420-428,493,903` | 888000 service avatar (`.safegramServiceIcon`, emerald colours) | — (888000 literal) | ~25 |
 
+## Photo gallery (GalleryUI)
+
+Live Text overlay of a chat photo (`RecognizedContentContainer`, shown with the gallery's Live Text button). Logic in
+`GalleryUI/Sources/SafegramRecognizedEntitiesNode.swift` (outlines + tap, translate) and
+`SafegramUI/Sources/SafegramEntityActions.swift` (action sheets, shared with Photo Lens). With no entity in the
+recognized text `attach` returns nil and every hook below is a no-op.
+
+| File:line | Hook | Safegram API | Inline |
+|---|---|---|---|
+| `GalleryUI/Sources/Items/ChatImageGalleryItem.swift:444-446` (`setupImageRecognition`, after `barcodeAction`) | gives the entities node the context, a presenter and the gallery's link opener (`footerContentNode.performAction(.url…)`) | `SafegramRecognizedEntitiesNode.configure` | 3 |
+| same file `RecognizedContentContainer` :1562 (property), :1580 (`init`, after the mask node), :1593 (`didLoad`), :1613 (`update(size:)`) | entity outlines (emerald, red for dangerous links) and their tap recognizer | `SafegramRecognizedEntitiesNode.attach/installTapRecognizer` | 1 each |
+| same file :1574 (`RecognizedContentContainer.init`, the selection node's `performAction`) | "Translate" in the text selection menu goes to SafegramTranslator; upstream's translation screen is the fallback | `safegramTranslateRecognizedText` | 1 |
+
 ## Profile and settings (PeerInfoScreen)
 
 | File:line | Hook | Safegram API | Inline |
@@ -187,7 +202,29 @@ use `.postbox`.
 | `PresentationData.swift` (`updatedPresentationData`, ~:820) | no forced blue accent for automatic Night | — | 4 deleted lines |
 | `DefaultPresentationStrings.swift:44-51` | default strings rebranded | `safegramRebrandString` | 8 |
 | `Resources/PresentationResourcesSettings.swift:128` | `safegram` settings icon | — | 1 |
-| `TranslateUI/Sources/Translate.swift:184` | chat translation available on `.alternative` | — | 3 |
+
+## Translation (free, without Premium)
+
+Non-Premium accounts translate messages and whole chats through `SafegramTranslator` (SafegramCore: Google's
+`translate_a/single?client=gtx` endpoint, as Safegram Android; memory + LRU file cache, chunking, 429/503 backoff).
+When it is rate limited or offline, the on-device translation (`engineExperimentalInternalTranslationService`,
+iOS 18+, pair checked with `LanguageAvailability`) is tried; otherwise the failure is handled as upstream handles a
+failed translation. Premium accounts keep upstream's paths. Logic: `TranslateUI/Sources/SafegramTranslation.swift`
+(`safegramUsesFreeTranslation`, `safegramTranslationAllowed`, `safegramComposeAIMessage`,
+`safegramTranslateMessageIds`) and `TelegramCore/Sources/Safegram/SafegramTranslateMessages.swift`
+(`TelegramEngine.Messages.safegramTranslateMessages`: stores `TranslationMessageAttribute`s as
+`_internal_translateMessagesByPeerId` does).
+
+| File:line | Hook | Safegram API | Inline |
+|---|---|---|---|
+| `TranslateUI/Sources/Translate.swift:176` (`canTranslateChats`) | chat translation available without Premium (the old `.alternative` case was dead: `TranslationConfiguration.with` maps auto `alternative` to `disabled`; restored to upstream) | `safegramUsesFreeTranslation` | 3 |
+| `TranslateUI/Sources/Translate.swift:214` (`canTranslateText`) | Translate context item available without Premium | `safegramUsesFreeTranslation` | 3 |
+| `TranslateUI/Sources/ChatTranslation.swift:291` (`translateMessageIds`) | chat messages translated by `SafegramTranslator` | `safegramTranslateMessageIds` | 3 |
+| `TextProcessingScreen/Sources/TextProcessingTranslateContentComponent.swift:275,348` | translation sheet: rich messages not sent by id, `composeAIMessage` wrapped | `safegramUsesFreeTranslation`, `safegramComposeAIMessage` | 2 |
+| `TranslateHeaderPanelComponent/Sources/TranslateHeaderPanelComponent.swift:11,22` | translation bar's Premium gate (`Info.isPremium`) open | `safegramTranslationAllowed` | 2 |
+| `TelegramUI/Sources/ChatControllerContentData.swift:2217` | translation bar shown without Premium | `safegramTranslationAllowed` | 1 |
+| `TelegramUI/Sources/ChatHistoryListNode.swift:2483` | translated messages rendered without Premium | `safegramTranslationAllowed` | 1 |
+| `SettingsUI/Sources/Language Selection/LocalizationListControllerNode.swift:492,513` | "Show Translate Button" / "Translate Entire Chats" shown and unlocked | `safegramUsesFreeTranslation`, `safegramTranslationAllowed` | 5 |
 
 ## Toolchain workarounds (Xcode 26.3 / Swift 6.2.4 on CI)
 

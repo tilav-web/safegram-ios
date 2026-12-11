@@ -288,6 +288,9 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
                 }
             }
         }
+        if safegramUsesFreeTranslation(context: context) { // Safegram: free chat translation
+            return safegramTranslateMessageIds(context: context, messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang)
+        }
         
         let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
         var enableLocalIfPossible = false

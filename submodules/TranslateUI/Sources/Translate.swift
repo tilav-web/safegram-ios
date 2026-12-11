@@ -173,6 +173,9 @@ public func normalizeTranslationLanguage(_ code: String) -> String {
 }
 
 public func canTranslateChats(context: AccountContext) -> Bool {
+    if safegramUsesFreeTranslation(context: context) { // Safegram: free chat translation
+        return true
+    }
     let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var chatTranslationAvailable = true
     switch translationConfiguration.auto {
@@ -181,9 +184,7 @@ public func canTranslateChats(context: AccountContext) -> Bool {
         } else {
             chatTranslationAvailable = false
         }
-    case .alternative:
-        chatTranslationAvailable = true
-    case .disabled:
+    case .alternative, .disabled:
         chatTranslationAvailable = false
     default:
         break
@@ -209,6 +210,9 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
         #endif
     default:
         break
+    }
+    if safegramUsesFreeTranslation(context: context) { // Safegram: free message translation
+        translateButtonAvailable = true
     }
         
     if #available(iOS 12.0, *) {

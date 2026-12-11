@@ -596,12 +596,14 @@ public func presentSafegramPaymentGuard(
     cardMatch: SafegramCardMatch,
     contactPhone: String? = nil,
     isSuspicious: Bool = false,
+    preferredApp: SafegramBankApp? = nil,
     present: @escaping (ViewController) -> Void
 ) {
     let formatted = SafegramBankManager.formatCardNumber(cardMatch.cleanCard)
     UIPasteboard.general.string = cardMatch.cleanCard
 
-    let apps = SafegramBankManager.availableBankAppsOnDevice()
+    // A bank app chosen beforehand (image entity sheets) is the only one offered after the countdown.
+    let apps = preferredApp.map { [$0] } ?? SafegramBankManager.availableBankAppsOnDevice()
     let remainingSecondsPromise = ValuePromise<Int>(isSuspicious ? 5 : 5, ignoreRepeated: true)
     var remainingSeconds = 5
 

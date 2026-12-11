@@ -185,39 +185,18 @@ public func makeSafegramPhotoLensController(
 
     let args = SafegramLensArguments(
         openEntity: { entity in
-            switch entity.kind {
-            case .bankCard:
-                if let match = SafegramBankManager.findCardMatches(in: entity.normalizedValue).first {
-                    DispatchQueue.main.async {
-                        presentSafegramPaymentGuard(
-                            context: context,
-                            cardMatch: match,
-                            isSuspicious: latestSnapshot.scamResult.isScam,
-                            present: { c in presentImpl?(c) }
-                        )
-                    }
+            // Same quick actions as the photo gallery's Live Text overlay (SafegramEntityActions.swift).
+            presentSafegramEntityActions(
+                context: context,
+                entity: entity,
+                isSuspiciousContext: latestSnapshot.scamResult.isScam,
+                present: { c in presentImpl?(c) },
+                openUrl: { url in
+                    dismissImpl?()
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: url, forceExternal: false, presentationData: presentationData, navigationController: context.sharedContext.mainWindow?.viewController as? NavigationController, dismissInput: {})
                 }
-            case .phone:
-                if let url = URL(string: "tel://\(entity.normalizedValue)") {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-            case .url:
-                if entity.isDangerous {
-                    return
-                }
-                let raw = entity.normalizedValue.contains("://") ? entity.normalizedValue : "https://\(entity.normalizedValue)"
-                if let url = URL(string: raw) {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-            case .username:
-                if let url = URL(string: "https://t.me/\(entity.normalizedValue)") {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-            case .email:
-                if let url = URL(string: "mailto:\(entity.normalizedValue)") {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
-                }
-            }
+            )
         },
         openLocation: { loc in
             if let url = URL(string: "https://maps.apple.com/?ll=\(loc.latitude),\(loc.longitude)") {

@@ -8,6 +8,7 @@ import AccountContext
 import TelegramCore
 import SwiftSignalKit
 import PresentationDataUtils
+import TranslateUI
 
 public final class TranslateHeaderPanelComponent: Component {
     public struct Info: Equatable {
@@ -18,7 +19,7 @@ public final class TranslateHeaderPanelComponent: Component {
         public let peer: EnginePeer?
         
         public init(isPremium: Bool, isActive: Bool, fromLang: String, toLang: String?, peer: EnginePeer?) {
-            self.isPremium = isPremium
+            self.isPremium = safegramTranslationAllowed(isPremium: isPremium) // Safegram: the bar works without Premium
             self.isActive = isActive
             self.fromLang = fromLang
             self.toLang = toLang

@@ -2214,7 +2214,7 @@ extension ChatControllerImpl {
                     }
                     let isPremium = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
                     |> map { peer -> Bool in
-                        return peer?.isPremium ?? false
+                        return safegramTranslationAllowed(isPremium: peer?.isPremium ?? false) // Safegram: translation bar without Premium
                     } |> distinctUntilChanged
                     
                     let isHidden = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.TranslationHidden(id: peerId))

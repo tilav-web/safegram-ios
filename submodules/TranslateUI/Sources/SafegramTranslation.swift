@@ -1,0 +1,137 @@
+import Foundation
+import SwiftSignalKit
+import TelegramCore
+import AccountContext
+import Translation
+import SafegramCore
+
+// Safegram: free message and chat translation for accounts without Premium, through `SafegramTranslator`
+// (SafegramCore), as Safegram Android does. Premium accounts keep Telegram's own translation unchanged. The upstream
+// files only call the functions below (see ios/SAFEGRAM_HOOKS.md, "Translation").
+
+/// The one switch of Safegram's free translation.
+public func safegramFreeTranslationEnabled() -> Bool {
+    return true
+}
+
+/// Whether this account translates through `SafegramTranslator` instead of Telegram's (Premium) translation: every
+/// account without Premium.
+public func safegramUsesFreeTranslation(context: AccountContext) -> Bool {
+    return safegramFreeTranslationEnabled() && !context.isPremium
+}
+
+/// A Premium gate of the translation UI (the chat's translation bar, translated rendering): open for Premium, as
+/// upstream, and for everyone while the free translation is on.
+public func safegramTranslationAllowed(isPremium: Bool) -> Bool {
+    return isPremium || safegramFreeTranslationEnabled()
+}
+
+/// `translateMessageIds` for an account that `safegramUsesFreeTranslation`: stores the translations as Telegram's
+/// own (`TranslationMessageAttribute`). A failure is dropped, as upstream drops a failed `translateMessages`.
+func safegramTranslateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String) -> Signal<Never, NoError> {
+    if messageIds.isEmpty {
+        return .complete()
+    }
+    return context.engine.messages.safegramTranslateMessages(messageIds: messageIds, fromLang: fromLang, toLang: toLang, localFallbackAvailable: safegramLocalTranslationAvailable(fromLang: fromLang, toLang: toLang))
+    |> `catch` { _ -> Signal<Never, NoError> in
+        return .complete()
+    }
+}
+
+/// `composeAIMessage` for the translation sheet (`TextProcessingScreen`): a plain translation (no emojify, no style)
+/// for an account that `safegramUsesFreeTranslation` goes through `SafegramTranslator` (a rich message as its page's
+/// text); everything else, and every Premium account, goes to Telegram as upstream.
+public func safegramComposeAIMessage(context: AccountContext, text: ComposedRichMessage, mode: TelegramComposeAIMessageMode, fromLang: String?) -> Signal<TelegramAIComposeMessageResult, TelegramAIComposeMessageError> {
+    guard safegramUsesFreeTranslation(context: context), case let .translate(toLanguage, emojify, style) = mode, !emojify, style == .neutral else {
+        return context.engine.messages.composeAIMessage(text: text, mode: mode)
+    }
+    let plainText: String
+    switch text {
+    case .empty:
+        plainText = ""
+    case let .plain(value, _):
+        plainText = value
+    case let .rich(instantPage):
+        plainText = instantPageTranslationText(instantPage)
+    }
+    return safegramTranslateText(plainText, fromLang: fromLang, toLang: toLanguage)
+    |> map { translated -> TelegramAIComposeMessageResult in
+        return TelegramAIComposeMessageResult(text: .plain(text: translated, entities: []), diffRanges: [])
+    }
+}
+
+/// One text through `SafegramTranslator` (the service detects the source language); when it is rate limited or
+/// offline, through the on-device translation (iOS 18+) if the pair is available there.
+func safegramTranslateText(_ text: String, fromLang: String?, toLang: String) -> Signal<String, TelegramAIComposeMessageError> {
+    let remote = Signal<String, SafegramTranslatorError> { subscriber in
+        SafegramTranslator.shared.translate(text, from: nil, to: toLang, completion: { result in
+            switch result {
+            case let .success(translated):
+                subscriber.putNext(translated)
+                subscriber.putCompletion()
+            case let .failure(error):
+                subscriber.putError(error)
+            }
+        })
+        return EmptyDisposable
+    }
+    return remote
+    |> `catch` { error -> Signal<String, TelegramAIComposeMessageError> in
+        switch error {
+        case .rateLimited, .network:
+            return safegramLocalTranslateText(text, fromLang: fromLang, toLang: toLang)
+        case .invalidResponse, .unsupported:
+            return .fail(.generic)
+        }
+    }
+}
+
+private func safegramLocalTranslateText(_ text: String, fromLang: String?, toLang: String) -> Signal<String, TelegramAIComposeMessageError> {
+    guard let service = engineExperimentalInternalTranslationService, let fromLang = fromLang, !fromLang.isEmpty else {
+        return .fail(.generic)
+    }
+    return safegramLocalTranslationAvailable(fromLang: fromLang, toLang: toLang)
+    |> take(1)
+    |> castError(TelegramAIComposeMessageError.self)
+    |> mapToSignal { isAvailable -> Signal<String, TelegramAIComposeMessageError> in
+        if !isAvailable {
+            return .fail(.generic)
+        }
+        return service.translate(texts: [AnyHashable(0): text], fromLang: fromLang, toLang: toLang)
+        |> castError(TelegramAIComposeMessageError.self)
+        |> mapToSignal { result -> Signal<String, TelegramAIComposeMessageError> in
+            if let translated = result?[AnyHashable(0)] {
+                return .single(translated)
+            } else {
+                return .fail(.generic)
+            }
+        }
+    }
+}
+
+/// Whether Apple's on-device translation (iOS 18+) supports translating `fromLang` into `toLang`.
+func safegramLocalTranslationAvailable(fromLang: String?, toLang: String) -> Signal<Bool, NoError> {
+    guard let fromLang = fromLang, !fromLang.isEmpty, fromLang != toLang else {
+        return .single(false)
+    }
+    if #available(iOS 18.0, macCatalyst 26.0, *) {
+        return Signal { subscriber in
+            let task = Task {
+                let availability = LanguageAvailability()
+                let status = await availability.status(from: Locale.Language(identifier: fromLang), to: Locale.Language(identifier: toLang))
+                switch status {
+                case .installed, .supported:
+                    subscriber.putNext(true)
+                default:
+                    subscriber.putNext(false)
+                }
+                subscriber.putCompletion()
+            }
+            return ActionDisposable {
+                task.cancel()
+            }
+        }
+    } else {
+        return .single(false)
+    }
+}
