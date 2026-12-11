@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 public struct SafegramServiceProfile: Codable, Equatable {
     public let id: String?
@@ -102,40 +103,73 @@ public struct SafegramRemoteBankConfig: Codable, Equatable {
     }
 }
 
-public struct SafegramThreatReport: Codable, Equatable {
-    public let targetUserId: String
-    public let targetUsername: String?
-    public let senderId: String?
-    public let senderName: String?
-    public let fileName: String
-    public let fileSize: Int64
-    public let fileHash: String?
-    public let threatType: String
-    public let status: String
-    public let details: String?
+private final class SafegramDeviceAuth {
+    static let shared = SafegramDeviceAuth()
 
-    public init(
-        targetUserId: String,
-        targetUsername: String? = nil,
-        senderId: String? = nil,
-        senderName: String? = nil,
-        fileName: String,
-        fileSize: Int64 = 0,
-        fileHash: String? = nil,
-        threatType: String,
-        status: String = "BLOCKED",
-        details: String? = nil
-    ) {
-        self.targetUserId = targetUserId
-        self.targetUsername = targetUsername
-        self.senderId = senderId
-        self.senderName = senderName
-        self.fileName = fileName
-        self.fileSize = fileSize
-        self.fileHash = fileHash
-        self.threatType = threatType
-        self.status = status
-        self.details = details
+    private static let keychainService = "org.safegram.device-auth"
+    private static let idAccount = "deviceId"
+    private static let secretAccount = "deviceSecret"
+
+    private let lock = NSLock()
+    private var cached: (id: String, secret: String)?
+
+    func credentials() -> (id: String, secret: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = cached {
+            return existing
+        }
+        var deviceId = SafegramDeviceAuth.loadSecret(account: SafegramDeviceAuth.idAccount)
+        var deviceSecret = SafegramDeviceAuth.loadSecret(account: SafegramDeviceAuth.secretAccount)
+        if deviceId == nil || deviceSecret == nil || deviceId?.isEmpty == true || deviceSecret?.isEmpty == true {
+            let newId = UUID().uuidString
+            let newSecret = SafegramDeviceAuth.generateSecret()
+            SafegramDeviceAuth.saveSecret(newId, account: SafegramDeviceAuth.idAccount)
+            SafegramDeviceAuth.saveSecret(newSecret, account: SafegramDeviceAuth.secretAccount)
+            deviceId = newId
+            deviceSecret = newSecret
+        }
+        let result = (id: deviceId ?? "", secret: deviceSecret ?? "")
+        cached = result
+        return result
+    }
+
+    private static func generateSecret() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status != errSecSuccess {
+            for i in 0 ..< bytes.count {
+                bytes[i] = UInt8.random(in: 0 ... 255)
+            }
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func saveSecret(_ value: String, account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+        var addQuery = query
+        addQuery[kSecValueData as String] = Data(value.utf8)
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(addQuery as CFDictionary, nil)
+    }
+
+    private static func loadSecret(account: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }
 
@@ -143,6 +177,17 @@ public final class SafegramSyncService {
     public static let shared = SafegramSyncService()
 
     public static let defaultBaseUrl = "https://api.safegram.uz"
+
+    public static var defaultAppVersion: String {
+        let info = Bundle.main.infoDictionary
+        if let short = info?["CFBundleShortVersionString"] as? String, !short.isEmpty {
+            if let build = info?["CFBundleVersion"] as? String, !build.isEmpty {
+                return "\(short) (\(build))"
+            }
+            return short
+        }
+        return "13.5 (Safegram iOS)"
+    }
 
     private enum CacheKey {
         static let rulesVersion = "safegram_sync_rules_version"
@@ -180,6 +225,53 @@ public final class SafegramSyncService {
             self.defaults = .standard
         }
         loadCachedState()
+    }
+
+    private func applyDeviceAuth(_ request: inout URLRequest) {
+        let creds = SafegramDeviceAuth.shared.credentials()
+        request.setValue(creds.id, forHTTPHeaderField: "X-Safegram-Device-Id")
+        request.setValue(creds.secret, forHTTPHeaderField: "X-Safegram-Device-Secret")
+    }
+
+    /// Backoff before the 2nd and 3rd attempt of a retryable request (3 attempts in total).
+    private static let retryDelays: [TimeInterval] = [2.0, 8.0]
+
+    /// Performs `request` and calls `completion` exactly once: with the response body (empty `Data`
+    /// if none) on a 2xx response, or nil on failure. A non-2xx status is a failure. With
+    /// `retryable`, transport errors, 5xx and 429 are retried with backoff; other 4xx (e.g. 401)
+    /// are never retried. Only pass `retryable` for requests that are safe to repeat.
+    private func performRequest(
+        _ request: URLRequest,
+        retryable: Bool,
+        attempt: Int = 0,
+        completion: ((Data?) -> Void)? = nil
+    ) {
+        session.dataTask(with: request) { [weak self] data, response, error in
+            let http = response as? HTTPURLResponse
+            if error == nil, let http = http, (200...299).contains(http.statusCode) {
+                completion?(data ?? Data())
+                return
+            }
+            let isTransient: Bool
+            if let http = http {
+                isTransient = http.statusCode >= 500 || http.statusCode == 429
+            } else {
+                // No HTTP response at all: network/transport error.
+                isTransient = true
+            }
+            if retryable, isTransient, attempt < SafegramSyncService.retryDelays.count, self != nil {
+                let delay = SafegramSyncService.retryDelays[attempt]
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self = self else {
+                        completion?(nil)
+                        return
+                    }
+                    self.performRequest(request, retryable: retryable, attempt: attempt + 1, completion: completion)
+                }
+                return
+            }
+            completion?(nil)
+        }.resume()
     }
 
     private func loadCachedState() {
@@ -253,7 +345,7 @@ public final class SafegramSyncService {
                     firstName: meta?.firstName,
                     lastName: meta?.lastName,
                     deviceModel: meta?.deviceModel ?? "iPhone",
-                    appVersion: meta?.appVersion ?? "13.5 (Safegram iOS)",
+                    appVersion: meta?.appVersion ?? SafegramSyncService.defaultAppVersion,
                     fcmToken: meta?.fcmToken,
                     apnsToken: meta?.apnsToken,
                     activeTelegramIds: activeIds
@@ -359,7 +451,8 @@ public final class SafegramSyncService {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let liked = liked {
-            request.httpBody = try? JSONSerialization.data(withJSONObject: ["liked": liked])
+            guard let body = try? JSONSerialization.data(withJSONObject: ["liked": liked]) else { return }
+            request.httpBody = body
         } else {
             request.httpBody = Data("{}".utf8)
         }
@@ -427,7 +520,7 @@ public final class SafegramSyncService {
         firstName: String? = nil,
         lastName: String? = nil,
         deviceModel: String = "iPhone",
-        appVersion: String = "13.5 (Safegram iOS)",
+        appVersion: String = SafegramSyncService.defaultAppVersion,
         fcmToken: String? = nil,
         apnsToken: String? = nil,
         activeTelegramIds: [String]? = nil,
@@ -437,28 +530,35 @@ public final class SafegramSyncService {
             completion?(false)
             return
         }
+        let shareProfile = SafegramConfig.shared.isShareProfileEnabled
         var payload: [String: Any] = [
             "telegramId": telegramId,
             "platform": "ios",
             "isOnline": isOnline,
-            "deviceModel": deviceModel,
             "appVersion": appVersion
         ]
-        if let username = username, !username.isEmpty { payload["username"] = username }
-        if let firstName = firstName, !firstName.isEmpty { payload["firstName"] = firstName }
-        if let lastName = lastName, !lastName.isEmpty { payload["lastName"] = lastName }
+        if shareProfile {
+            payload["deviceModel"] = deviceModel
+            if let username = username, !username.isEmpty { payload["username"] = username }
+            if let firstName = firstName, !firstName.isEmpty { payload["firstName"] = firstName }
+            if let lastName = lastName, !lastName.isEmpty { payload["lastName"] = lastName }
+        }
         if let fcmToken = fcmToken, !fcmToken.isEmpty { payload["fcmToken"] = fcmToken }
         if let apnsToken = apnsToken, !apnsToken.isEmpty { payload["apnsToken"] = apnsToken }
-        if let activeIds = activeTelegramIds, !activeIds.isEmpty { payload["activeTelegramIds"] = activeIds }
+        if shareProfile, let activeIds = activeTelegramIds, !activeIds.isEmpty { payload["activeTelegramIds"] = activeIds }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        session.dataTask(with: request) { _, response, _ in
-            let ok = (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
-            completion?(ok)
-        }.resume()
+        applyDeviceAuth(&request)
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            completion?(false)
+            return
+        }
+        request.httpBody = body
+        performRequest(request, retryable: true) { data in
+            completion?(data != nil)
+        }
     }
 
     /// Notifies Safegram server that an account logged out on this iPhone so its APNs token is cleared immediately.
@@ -475,8 +575,10 @@ public final class SafegramSyncService {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        session.dataTask(with: request).resume()
+        applyDeviceAuth(&request)
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        request.httpBody = body
+        performRequest(request, retryable: true)
     }
 
     /// Returns true if an APNs remote notification payload came from Safegram Admin (broadcast or direct 888000 message).
@@ -536,7 +638,7 @@ public final class SafegramSyncService {
             defaults.set(Array(processed.suffix(500)), forKey: CacheKey.processedMsgIds)
             itemId = rawId
             if !rawId.hasPrefix("push_") {
-                ackMessages(ids: [rawId])
+                ackMessages(ids: [rawId], telegramId: telegramId)
             }
         }
 
@@ -566,7 +668,10 @@ public final class SafegramSyncService {
             completion?(nil)
             return
         }
-        session.dataTask(with: url) { [weak self] data, response, _ in
+        var pendingRequest = URLRequest(url: url)
+        pendingRequest.httpMethod = "GET"
+        applyDeviceAuth(&pendingRequest)
+        session.dataTask(with: pendingRequest) { [weak self] data, response, _ in
             guard let self = self,
                   let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   let data = data,
@@ -584,7 +689,7 @@ public final class SafegramSyncService {
                 self.lock.lock()
                 self.pendingServiceMessages.append(contentsOf: unseen)
                 self.lock.unlock()
-                self.ackMessages(ids: unseen.map { $0.id })
+                self.ackMessages(ids: unseen.map { $0.id }, telegramId: telegramId)
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: .safegramServiceMessagesReceived, object: nil)
                 }
@@ -593,13 +698,19 @@ public final class SafegramSyncService {
         }.resume()
     }
 
-    public func ackMessages(ids: [String]) {
+    public func ackMessages(ids: [String], telegramId: String? = nil) {
         guard !ids.isEmpty, let url = URL(string: "\(baseUrl)/api/safegram/messages/ack") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["messageIds": ids])
-        session.dataTask(with: request).resume()
+        applyDeviceAuth(&request)
+        var ackPayload: [String: Any] = ["messageIds": ids]
+        if let telegramId = telegramId, !telegramId.isEmpty {
+            ackPayload["telegramId"] = telegramId
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: ackPayload) else { return }
+        request.httpBody = body
+        performRequest(request, retryable: true)
     }
 
     public func syncBroadcasts(limit: Int = 5, appLang: String? = nil, completion: (([SafegramBroadcastItem]?) -> Void)? = nil) {
@@ -664,21 +775,6 @@ public final class SafegramSyncService {
         session.dataTask(with: request).resume()
     }
 
-    public func reportThreat(_ report: SafegramThreatReport, completion: ((Bool) -> Void)? = nil) {
-        guard let url = URL(string: "\(baseUrl)/api/safegram/threats") else {
-            completion?(false)
-            return
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(report)
-        session.dataTask(with: request) { _, response, _ in
-            let ok = (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
-            completion?(ok)
-        }.resume()
-    }
-
     public func cachedWebPushSubscriptionJson(forApnsTokenHex tokenHex: String) -> String? {
         let map = defaults.dictionary(forKey: CacheKey.webPushSubscriptionMap) as? [String: String]
         return map?[tokenHex]
@@ -711,11 +807,15 @@ public final class SafegramSyncService {
         request.httpMethod = "POST"
         request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONEncoder().encode(RequestBody(apnsToken: cleanHex, telegramId: telegramId, sandbox: sandbox))
+        applyDeviceAuth(&request)
+        guard let body = try? JSONEncoder().encode(RequestBody(apnsToken: cleanHex, telegramId: telegramId, sandbox: sandbox)) else {
+            completion(cachedWebPushSubscriptionJson(forApnsTokenHex: cleanHex))
+            return
+        }
+        request.httpBody = body
 
-        session.dataTask(with: request) { [weak self] data, response, _ in
+        performRequest(request, retryable: true) { [weak self] data in
             guard let self = self,
-                  let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   let data = data,
                   let decoded = try? JSONDecoder().decode(ResponseBody.self, from: data),
                   !decoded.subscriptionJson.isEmpty else {
@@ -726,6 +826,6 @@ public final class SafegramSyncService {
             map[cleanHex] = decoded.subscriptionJson
             self.defaults.set(map, forKey: CacheKey.webPushSubscriptionMap)
             completion(decoded.subscriptionJson)
-        }.resume()
+        }
     }
 }

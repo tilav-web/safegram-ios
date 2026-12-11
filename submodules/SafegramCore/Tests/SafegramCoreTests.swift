@@ -1,5 +1,27 @@
 import XCTest
+import CommonCrypto
 @testable import SafegramCore
+
+/// Mirrors the vault's PBKDF2 derivation, to build the UserDefaults entries older builds wrote.
+private func legacyVaultHashHex(passcode: String, saltHex: String) -> String {
+    let password = "safegram_ios_vault:\(passcode)"
+    let salt = Array(saltHex.utf8)
+    let derivedCount = 32
+    var derived = [UInt8](repeating: 0, count: derivedCount)
+    let status = CCKeyDerivationPBKDF(
+        CCPBKDFAlgorithm(kCCPBKDF2),
+        password,
+        password.utf8.count,
+        salt,
+        salt.count,
+        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+        65_536,
+        &derived,
+        derivedCount
+    )
+    XCTAssertTrue(status == kCCSuccess)
+    return derived.map { String(format: "%02x", $0) }.joined()
+}
 
 final class SafegramCoreTests: XCTestCase {
 
@@ -51,7 +73,7 @@ final class SafegramCoreTests: XCTestCase {
         ))
     }
 
-    func testIosFileShieldBlocksMobileconfigAndGuardsApkForwarding() {
+    func testIosFileShieldBlocksMobileconfigAndIgnoresApk() {
         // 1. iOS Configuration / MDM Profile (.mobileconfig) -> Strictly blocked on iOS
         let profileVerdict = SafegramFileShield.shared.inspectFile(
             fileName: "Free_Unlimited_VPN.mobileconfig",
@@ -61,27 +83,14 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(profileVerdict.blockOpenOnIos)
         XCTAssertEqual(profileVerdict.kind, .iosConfigProfile)
 
-        // 2. Plain .apk on iOS is NOT blocked by default (iOS-only shields keep UX unobstructed)
+        // 2. Android/Windows executables are out of scope on iOS: a plain .apk or .exe is not flagged
         let plainApkVerdict = SafegramFileShield.shared.inspectFile(
             fileName: "device-simulator.apk",
             mimeType: "application/vnd.android.package-archive"
         )
         XCTAssertFalse(plainApkVerdict.isHazardous)
-
-        // 3. Disguised APK renamed to ".jpg" with ZIP + classes.dex magic bytes -> Caught only if optional forward guard is enabled
-        SafegramConfig.shared.isApkForwardGuardEnabled = true
-        defer { SafegramConfig.shared.isApkForwardGuardEnabled = false }
-        var fakeJpgApk = Data([0x50, 0x4B, 0x03, 0x04])
-        fakeJpgApk.append(Data("classes.dex AndroidManifest.xml".utf8))
-        let apkVerdict = SafegramFileShield.shared.inspectFile(
-            fileName: "Toy_taklifnomasi.jpg",
-            mimeType: "image/jpeg",
-            fileDataPrefix: fakeJpgApk
-        )
-        XCTAssertTrue(apkVerdict.isHazardous)
-        XCTAssertFalse(apkVerdict.blockOpenOnIos)
-        XCTAssertTrue(apkVerdict.blockForwardToOthers)
-        XCTAssertEqual(apkVerdict.kind, .crossPlatformMalware)
+        XCTAssertFalse(SafegramFileShield.shared.inspectFile(fileName: "setup.exe", mimeType: "application/x-msdownload").isHazardous)
+        XCTAssertFalse(SafegramFileShield.shared.inspectFile(fileName: "photo.jpg.apk").isHazardous)
     }
 
     func testPhishingDomainAndBrandImpersonationDetection() {
@@ -181,14 +190,10 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertEqual(verdict.kind, .blacklistedHash)
     }
 
-    func testConfigForceReadAndDownloadBoosterDefaults() {
+    func testConfigForceReadDefaults() {
         let ud = UserDefaults(suiteName: "org.safegram.tilav.cfgtest.\(UUID().uuidString)")!
         let cfg = SafegramConfig(defaults: ud)
         XCTAssertTrue(cfg.isAutoMarkReadOnReplyEnabled)
-        XCTAssertEqual(cfg.downloadBoosterMode, .normal)
-        XCTAssertEqual(cfg.downloadBoosterMode.parallelParts, 8)
-        cfg.downloadBoosterMode = .turbo
-        XCTAssertEqual(cfg.downloadBoosterMode.parallelParts, 16)
 
         cfg.markPeerForceReadOnce(555001)
         XCTAssertTrue(cfg.consumeForceReadPeer(555001))
@@ -258,7 +263,7 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertFalse(SafegramLinkSecurity.shared.isShortenerUrl("https://safegram.uz"))
 
         // Unicode RTL spoofing & double extension
-        let rtlVerdict = SafegramFileShield.shared.inspectFile(fileName: "photo_\u{202E}gpj.apk")
+        let rtlVerdict = SafegramFileShield.shared.inspectFile(fileName: "photo_\u{202E}gpj.ipa")
         XCTAssertTrue(rtlVerdict.isHazardous)
         XCTAssertEqual(rtlVerdict.kind, .maliciousDocument)
 
@@ -383,5 +388,160 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(sensitive.contains { $0.kind == .cvvCvc && $0.matchedText == "482" })
         // Public tax codes (IFUT / OKED) must NOT be flagged as PINFL or OTP
         XCTAssertFalse(sensitive.contains { $0.matchedText == "62010" || $0.matchedText == "12345678901234" })
+    }
+
+    func testVaultMigratesLegacyUserDefaultsSecretsAndNeverWritesNewOnes() {
+        let suite = "org.safegram.tilav.vaultmigration.\(UUID().uuidString)"
+        let ud = UserDefaults(suiteName: suite)!
+        let legacySalt = "00112233445566778899aabbccddeeff"
+        ud.set(legacySalt, forKey: "safegram_vault_salt")
+        ud.set(legacyVaultHashHex(passcode: "1357", saltHex: legacySalt), forKey: "safegram_vault_hash")
+
+        // useKeychain: false -> the in-memory secure store stands in for the Keychain on the host.
+        let vault = SafegramHiddenChatsManager(defaults: ud, keychainService: suite, useKeychain: false)
+        XCTAssertTrue(vault.isPasscodeConfigured)
+        // Migrated into secure storage, so the plaintext-store copies are gone.
+        XCTAssertNil(ud.object(forKey: "safegram_vault_salt"))
+        XCTAssertNil(ud.object(forKey: "safegram_vault_hash"))
+        XCTAssertTrue(vault.verifyPasscode("1357"))
+        vault.lockVault()
+        XCTAssertFalse(vault.verifyPasscode("2468"))
+
+        // New secrets are never written to UserDefaults.
+        XCTAssertTrue(vault.setupPasscode("8642"))
+        XCTAssertNil(ud.object(forKey: "safegram_vault_salt"))
+        XCTAssertNil(ud.object(forKey: "safegram_vault_hash"))
+        XCTAssertTrue(vault.setupDecoyPasscode("9753"))
+        XCTAssertNil(ud.object(forKey: "safegram_decoy_salt"))
+        XCTAssertNil(ud.object(forKey: "safegram_decoy_hash"))
+
+        vault.lockVault()
+        XCTAssertEqual(vault.evaluatePasscode("1357"), .locked)
+        XCTAssertEqual(vault.evaluatePasscode("8642"), .unlockedReal)
+        vault.lockVault()
+        XCTAssertEqual(vault.evaluatePasscode("9753"), .unlockedDecoy)
+
+        vault.clearDecoyPasscode()
+        XCTAssertFalse(vault.isDecoyPasscodeConfigured)
+        XCTAssertTrue(vault.isPasscodeConfigured)
+    }
+
+    func testLinkSecurityUrlClassification() {
+        let link = SafegramLinkSecurity.shared
+
+        // Official domains and non-web schemes stay safe
+        XCTAssertFalse(link.inspectUrl("https://checkout.paycom.uz/abc").isDangerous)
+        XCTAssertFalse(link.inspectUrl("https://www.kapitalbank.uz/").isDangerous)
+        XCTAssertFalse(link.inspectUrl("https://t.me/durov").isDangerous)
+        XCTAssertFalse(link.inspectUrl("https://example.com/about").isDangerous)
+        XCTAssertFalse(link.inspectUrl("tel:+998901234567").isDangerous)
+        XCTAssertFalse(link.inspectUrl("").isDangerous)
+
+        let apkDownload = link.inspectUrl("https://files.example.com/app.apk")
+        XCTAssertTrue(apkDownload.isDangerous)
+        XCTAssertEqual(apkDownload.reasonCode, "MALWARE_DOWNLOAD_URL")
+
+        XCTAssertEqual(link.inspectUrl("https://cdn.example.com/vpn.mobileconfig").reasonCode, "MALWARE_DOWNLOAD_URL")
+        XCTAssertEqual(link.inspectUrl("http://185.220.101.44/auth").reasonCode, "RAW_IP_HOST")
+        XCTAssertEqual(link.inspectUrl("https://xn--clck-epa.uz/").reasonCode, "IDN_HOMOGRAPH")
+        XCTAssertEqual(link.inspectUrl("https://payme-bonus.uz/").reasonCode, "BRAND_PHISHING_PAYME")
+        // Digit homoglyph ("1" -> "l") still matches the protected brand
+        XCTAssertEqual(link.inspectUrl("https://c1ick.uz/pay").reasonCode, "BRAND_PHISHING_CLICK")
+
+        let tldBait = link.inspectUrl("https://free-bonus.xyz/")
+        XCTAssertTrue(tldBait.isDangerous)
+        XCTAssertFalse(tldBait.isHighRisk)
+        XCTAssertEqual(tldBait.reasonCode, "SUSPICIOUS_TLD_BAIT")
+
+        XCTAssertTrue(link.isShortenerUrl("https://www.tinyurl.com/abc"))
+        XCTAssertFalse(link.isShortenerUrl("https://example.com/abc"))
+    }
+
+    func testFileShieldMagicByteDetection() {
+        let shield = SafegramFileShield.shared
+        let cfg = SafegramConfig.shared
+        let previousMagic = cfg.isMagicBytesScanEnabled
+        defer {
+            cfg.isMagicBytesScanEnabled = previousMagic
+        }
+        cfg.isMagicBytesScanEnabled = true
+
+        // An Android package renamed to ".jpg", a Windows PE ("MZ") or a raw DEX header is not flagged on iOS
+        var apkAsJpg = Data([0x50, 0x4B, 0x03, 0x04])
+        apkAsJpg.append(Data("AndroidManifest.xml".utf8))
+        XCTAssertFalse(shield.inspectFile(fileName: "photo.jpg", mimeType: "image/jpeg", fileDataPrefix: apkAsJpg).isHazardous)
+        var peData = Data([0x4D, 0x5A, 0x90, 0x00])
+        peData.append(Data(repeating: 0, count: 60))
+        XCTAssertFalse(shield.inspectFile(fileName: "scan_result.bin", fileDataPrefix: peData).isHazardous)
+        let dexData = Data([0x64, 0x65, 0x78, 0x0A, 0x30, 0x33, 0x35, 0x00])
+        XCTAssertFalse(shield.inspectFile(fileName: "data.bin", fileDataPrefix: dexData).isHazardous)
+
+        // An iOS configuration profile is caught by its plist payload, whatever its name
+        let profilePlist = Data("<?xml version=\"1.0\"?><plist><dict><key>PayloadContent</key><array/><key>PayloadType</key><string>Configuration</string></dict></plist>".utf8)
+        let profileVerdict = shield.inspectFile(fileName: "document.txt", fileDataPrefix: profilePlist)
+        XCTAssertTrue(profileVerdict.isHazardous)
+        XCTAssertEqual(profileVerdict.kind, .iosConfigProfile)
+
+        // A ZIP holding an iOS app bundle is a sideload package, whatever its name
+        var ipaZip = Data([0x50, 0x4B, 0x03, 0x04])
+        ipaZip.append(Data("Payload/Evil.app/Info.plist".utf8))
+        let ipaVerdict = shield.inspectFile(fileName: "photos.zip", mimeType: "application/zip", fileDataPrefix: ipaZip)
+        XCTAssertTrue(ipaVerdict.isHazardous)
+        XCTAssertEqual(ipaVerdict.kind, .iosSideloadPackage)
+        XCTAssertTrue(ipaVerdict.blockOpenOnIos)
+
+        // An ordinary ZIP is clean
+        var plainZip = Data([0x50, 0x4B, 0x03, 0x04])
+        plainZip.append(Data("readme.txt".utf8))
+        XCTAssertFalse(shield.inspectFile(fileName: "archive.zip", mimeType: "application/zip", fileDataPrefix: plainZip).isHazardous)
+    }
+
+    func testLensExtractorCardsAndPhones() {
+        let entities = SafegramLensEntityExtractor.extractEntities(from: [
+            "Karta: 9860 1901 1066 7697",
+            "Xato karta: 9860 1901 1066 7696",
+            "Tel: 93 123 45 67"
+        ])
+        let cards = entities.filter { $0.kind == .bankCard }
+        // Only the Luhn-valid card is extracted
+        XCTAssertEqual(cards.map { $0.normalizedValue }, ["9860190110667697"])
+        XCTAssertEqual(cards.first?.rawText, "9860 1901 1066 7697")
+        XCTAssertEqual(cards.first?.cardSystem, "HUMO")
+        // A 9-digit local number is normalised with the +998 country code
+        XCTAssertTrue(entities.contains { $0.kind == .phone && $0.normalizedValue == "+998931234567" })
+    }
+
+    func testConfigAppStoreGatingAndDefaults() {
+        let cfg = SafegramConfig(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        let allowed = !SafegramConfig.isAppStoreSafeBuild
+
+        // Registered defaults
+        XCTAssertFalse(cfg.isAntiDeleteEnabled)
+        XCTAssertFalse(cfg.isEditHistoryEnabled)
+        XCTAssertFalse(cfg.isSaveViewOnceEnabled)
+        XCTAssertFalse(cfg.isGhostModeEnabled)
+        XCTAssertFalse(cfg.isShareProfileEnabled)
+        XCTAssertTrue(cfg.isOtpProtectionEnabled)
+        XCTAssertTrue(cfg.isMagicBytesScanEnabled)
+
+        // Gated getters follow the compile-time App Store flag
+        cfg.isAntiDeleteEnabled = true
+        cfg.isEditHistoryEnabled = true
+        cfg.isSaveViewOnceEnabled = true
+        cfg.isGhostModeEnabled = true
+        XCTAssertEqual(cfg.isAntiDeleteEnabled, allowed)
+        XCTAssertEqual(cfg.isEditHistoryEnabled, allowed)
+        XCTAssertEqual(cfg.isSaveViewOnceEnabled, allowed)
+        XCTAssertEqual(cfg.isGhostModeEnabled, allowed)
+        // Enabling ghost mode also activates it; hide-read defaults to on
+        XCTAssertEqual(cfg.isGhostModeActive, allowed)
+        XCTAssertEqual(cfg.isHideRead, allowed)
+
+        cfg.isGhostModeActive = false
+        XCTAssertFalse(cfg.isHideRead)
+
+        // Non-gated settings are unaffected
+        cfg.isOtpProtectionEnabled = false
+        XCTAssertFalse(cfg.isOtpProtectionEnabled)
     }
 }

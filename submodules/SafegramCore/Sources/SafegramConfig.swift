@@ -8,27 +8,6 @@ public extension Notification.Name {
     static let safegramThreatAlertTriggered = Notification.Name("org.safegram.tilav.threatAlertTriggered")
 }
 
-public enum SafegramThreatDeleteMode: Int {
-    case localSanitize = 0
-    case serverForMe = 1
-    case serverRevoke = 2
-    case none = 3
-}
-
-public enum SafegramDownloadBoosterMode: Int {
-    case normal = 0
-    case fast = 1
-    case turbo = 2
-
-    public var parallelParts: Int {
-        switch self {
-        case .normal: return 8
-        case .fast: return 12
-        case .turbo: return 16
-        }
-    }
-}
-
 public final class SafegramConfig {
     public static let shared = SafegramConfig()
     public static let appGroupSuiteName = "group.org.safegram.tilav"
@@ -40,7 +19,8 @@ public final class SafegramConfig {
     public static let outgoingBubbleNightHex: UInt32 = 0x1E5948
     public static let safegramServicePeerId: Int64 = 888000
 
-    /// Compile-time App Store compliance flag (disables Save View-Once ephemeral bypass cleanly in App Store builds).
+    /// Compile-time App Store compliance flag (-DSAFEGRAM_APPSTORE_SAFE). When true, ghost mode, anti-delete,
+    /// edit history and save view-once are force-disabled (getters return false) and their settings UI is hidden.
     public static var isAppStoreSafeBuild: Bool {
         #if SAFEGRAM_APPSTORE_SAFE
         return true
@@ -85,13 +65,9 @@ public final class SafegramConfig {
             "antiFakeBanking": true,
             "magicBytesScan": true,
             "iosProfileShield": true,
-            "apkForwardGuard": false,
-            "downloadBoosterMode": SafegramDownloadBoosterMode.normal.rawValue,
             "voiceToTextEnabled": true,
-            "threatHighDeleteMode": SafegramThreatDeleteMode.localSanitize.rawValue,
-            "threatHighBlock": false,
-            "threatHighAlert": true,
-            "reviewSafeMode": false
+            "shareProfileWithServer": false,
+            "otpProtection": true
         ])
     }
 
@@ -101,17 +77,14 @@ public final class SafegramConfig {
         }
     }
 
-    /// Remote flag synced from `api.safegram.uz` to hide stealth/anti-delete toggles during App Store review if needed.
-    public var isReviewSafeMode: Bool {
-        get { defaults.bool(forKey: "reviewSafeMode") }
-        set {
-            defaults.set(newValue, forKey: "reviewSafeMode")
-            notifyUpdated()
-        }
+    /// User consent to send profile data (name, username, device model, account list) to the Safegram server.
+    public var isShareProfileEnabled: Bool {
+        get { defaults.bool(forKey: "shareProfileWithServer") }
+        set { defaults.set(newValue, forKey: "shareProfileWithServer"); notifyUpdated() }
     }
 
     public var isGhostModeEnabled: Bool {
-        get { !isReviewSafeMode && defaults.bool(forKey: "ghostModeEnabled") }
+        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "ghostModeEnabled") }
         set {
             defaults.set(newValue, forKey: "ghostModeEnabled")
             if newValue {
@@ -171,17 +144,17 @@ public final class SafegramConfig {
     }
 
     public var isAntiDeleteEnabled: Bool {
-        get { !isReviewSafeMode && defaults.bool(forKey: "antiDelete") }
+        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "antiDelete") }
         set { defaults.set(newValue, forKey: "antiDelete"); notifyUpdated() }
     }
 
     public var isEditHistoryEnabled: Bool {
-        get { !isReviewSafeMode && defaults.bool(forKey: "editHistory") }
+        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "editHistory") }
         set { defaults.set(newValue, forKey: "editHistory"); notifyUpdated() }
     }
 
     public var isSaveViewOnceEnabled: Bool {
-        get { !isReviewSafeMode && defaults.bool(forKey: "saveViewOnce") }
+        get { !Self.isAppStoreSafeBuild && defaults.bool(forKey: "saveViewOnce") }
         set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
     }
 
@@ -213,11 +186,6 @@ public final class SafegramConfig {
         set { defaults.set(newValue, forKey: "magicBytesScan"); notifyUpdated() }
     }
 
-    public var downloadBoosterMode: SafegramDownloadBoosterMode {
-        get { SafegramDownloadBoosterMode(rawValue: defaults.integer(forKey: "downloadBoosterMode")) ?? .normal }
-        set { defaults.set(newValue.rawValue, forKey: "downloadBoosterMode"); notifyUpdated() }
-    }
-
     public var isVoiceToTextEnabled: Bool {
         get { defaults.bool(forKey: "voiceToTextEnabled") }
         set { defaults.set(newValue, forKey: "voiceToTextEnabled"); notifyUpdated() }
@@ -233,29 +201,15 @@ public final class SafegramConfig {
         set { defaults.set(newValue, forKey: "photoScamScan"); notifyUpdated() }
     }
 
+    /// Hides the Telegram service chat (777000, login codes) from screenshots, screen recordings and mirroring.
+    public var isOtpProtectionEnabled: Bool {
+        get { defaults.bool(forKey: "otpProtection") }
+        set { defaults.set(newValue, forKey: "otpProtection"); notifyUpdated() }
+    }
+
     public var isIosProfileShieldEnabled: Bool {
         get { defaults.bool(forKey: "iosProfileShield") }
         set { defaults.set(newValue, forKey: "iosProfileShield"); notifyUpdated() }
-    }
-
-    public var isApkForwardGuardEnabled: Bool {
-        get { defaults.bool(forKey: "apkForwardGuard") }
-        set { defaults.set(newValue, forKey: "apkForwardGuard"); notifyUpdated() }
-    }
-
-    public var threatDeleteMode: SafegramThreatDeleteMode {
-        get { SafegramThreatDeleteMode(rawValue: defaults.integer(forKey: "threatHighDeleteMode")) ?? .localSanitize }
-        set { defaults.set(newValue.rawValue, forKey: "threatHighDeleteMode"); notifyUpdated() }
-    }
-
-    public var isThreatAutoBlockSender: Bool {
-        get { defaults.bool(forKey: "threatHighBlock") }
-        set { defaults.set(newValue, forKey: "threatHighBlock"); notifyUpdated() }
-    }
-
-    public var isThreatAlertEnabled: Bool {
-        get { defaults.bool(forKey: "threatHighAlert") }
-        set { defaults.set(newValue, forKey: "threatHighAlert"); notifyUpdated() }
     }
 
     public func hasProvisionedDefaultFolders(userId: Int64) -> Bool {

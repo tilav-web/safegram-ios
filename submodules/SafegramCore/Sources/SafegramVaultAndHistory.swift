@@ -32,10 +32,35 @@ public final class SafegramHiddenChatsManager {
     private static let maxFailedAttempts = 5
     private static let lockoutSeconds: TimeInterval = 30.0
 
+    /// Where one passcode's salt/hash live: Keychain accounts plus the legacy UserDefaults keys
+    /// that older builds also wrote to. Legacy keys are only read (for one-time migration) and removed.
+    private struct CredentialSlot {
+        let saltAccount: String
+        let hashAccount: String
+        let legacySaltKey: String
+        let legacyHashKey: String
+    }
+
+    private static let realSlot = CredentialSlot(
+        saltAccount: "real_salt",
+        hashAccount: "real_hash",
+        legacySaltKey: "safegram_vault_salt",
+        legacyHashKey: "safegram_vault_hash"
+    )
+    private static let decoySlot = CredentialSlot(
+        saltAccount: "decoy_salt",
+        hashAccount: "decoy_hash",
+        legacySaltKey: "safegram_decoy_salt",
+        legacyHashKey: "safegram_decoy_hash"
+    )
+
     private let defaults: UserDefaults
     private let keychainService: String
     private let useKeychain: Bool
     private let lock = NSLock()
+    /// Secret store used only when Keychain is disabled (host unit tests / non-iOS). Never persisted.
+    private let memorySecretsLock = NSLock()
+    private var memorySecrets: [String: String] = [:]
     private var currentState: SafegramVaultState = .locked
     private var failedAttempts: Int = 0
     private var lockoutUntil: Date?
@@ -77,11 +102,11 @@ public final class SafegramHiddenChatsManager {
     }
 
     public var isPasscodeConfigured: Bool {
-        return loadSecret(account: "real_hash") != nil || !(defaults.string(forKey: "safegram_vault_hash") ?? "").isEmpty
+        return loadCredentials(Self.realSlot) != nil
     }
 
     public var isDecoyPasscodeConfigured: Bool {
-        return loadSecret(account: "decoy_hash") != nil || !(defaults.string(forKey: "safegram_decoy_hash") ?? "").isEmpty
+        return loadCredentials(Self.decoySlot) != nil
     }
 
     public var notificationMode: SafegramHiddenNotificationMode {
@@ -111,39 +136,42 @@ public final class SafegramHiddenChatsManager {
         return until.timeIntervalSince(now)
     }
 
-    public func setupPasscode(_ passcode: String) {
+    /// Stores a new real passcode in the Keychain only. Returns false (and keeps the previous
+    /// passcode untouched) if secure storage fails; secrets are never written to UserDefaults.
+    @discardableResult
+    public func setupPasscode(_ passcode: String) -> Bool {
         let saltHex = Self.generateSaltHex()
         let digest = Self.computePbkdf2Hash(passcode: passcode, saltHex: saltHex)
-        saveSecret(saltHex, account: "real_salt")
-        saveSecret(digest, account: "real_hash")
-        defaults.set(saltHex, forKey: "safegram_vault_salt")
-        defaults.set(digest, forKey: "safegram_vault_hash")
+        guard !digest.isEmpty, storeCredentials(salt: saltHex, hash: digest, slot: Self.realSlot) else {
+            return false
+        }
+        removeLegacyCredentials(Self.realSlot)
         lock.lock()
         currentState = .unlockedReal
         failedAttempts = 0
         lockoutUntil = nil
         lock.unlock()
+        return true
     }
 
     public func setupDecoyPasscode(_ passcode: String) -> Bool {
         // Decoy passcode must not equal the real passcode
-        if verifyPasscodeInternal(passcode, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
+        if verifyPasscodeInternal(passcode, slot: Self.realSlot) {
             return false
         }
         let saltHex = Self.generateSaltHex()
         let digest = Self.computePbkdf2Hash(passcode: passcode, saltHex: saltHex)
-        saveSecret(saltHex, account: "decoy_salt")
-        saveSecret(digest, account: "decoy_hash")
-        defaults.set(saltHex, forKey: "safegram_decoy_salt")
-        defaults.set(digest, forKey: "safegram_decoy_hash")
+        guard !digest.isEmpty, storeCredentials(salt: saltHex, hash: digest, slot: Self.decoySlot) else {
+            return false
+        }
+        removeLegacyCredentials(Self.decoySlot)
         return true
     }
 
     public func clearDecoyPasscode() {
-        deleteSecret(account: "decoy_salt")
-        deleteSecret(account: "decoy_hash")
-        defaults.removeObject(forKey: "safegram_decoy_salt")
-        defaults.removeObject(forKey: "safegram_decoy_hash")
+        deleteSecret(account: Self.decoySlot.saltAccount)
+        deleteSecret(account: Self.decoySlot.hashAccount)
+        removeLegacyCredentials(Self.decoySlot)
     }
 
     @discardableResult
@@ -159,7 +187,7 @@ public final class SafegramHiddenChatsManager {
         }
         lock.unlock()
 
-        if verifyPasscodeInternal(passcode, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
+        if verifyPasscodeInternal(passcode, slot: Self.realSlot) {
             lock.lock()
             currentState = .unlockedReal
             failedAttempts = 0
@@ -168,7 +196,7 @@ public final class SafegramHiddenChatsManager {
             return .unlockedReal
         }
 
-        if isDecoyPasscodeConfigured && verifyPasscodeInternal(passcode, saltAccount: "decoy_salt", hashAccount: "decoy_hash", fallbackSaltKey: "safegram_decoy_salt", fallbackHashKey: "safegram_decoy_hash") {
+        if verifyPasscodeInternal(passcode, slot: Self.decoySlot) {
             lock.lock()
             currentState = .unlockedDecoy
             failedAttempts = 0
@@ -184,30 +212,6 @@ public final class SafegramHiddenChatsManager {
             failedAttempts = 0
         }
         lock.unlock()
-        return .locked
-    }
-
-    /// Lightweight check used from the ChatList search bar so normal searches do not trigger lockouts.
-    public func checkSearchBarSecretCode(_ text: String, now: Date = Date()) -> SafegramVaultState {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isPasscodeConfigured, trimmed.count >= 4, trimmed.count <= 64 else {
-            return .locked
-        }
-        if remainingLockoutSeconds(now: now) > 0 {
-            return .locked
-        }
-        if verifyPasscodeInternal(trimmed, saltAccount: "real_salt", hashAccount: "real_hash", fallbackSaltKey: "safegram_vault_salt", fallbackHashKey: "safegram_vault_hash") {
-            lock.lock()
-            currentState = .unlockedReal
-            lock.unlock()
-            return .unlockedReal
-        }
-        if isDecoyPasscodeConfigured && verifyPasscodeInternal(trimmed, saltAccount: "decoy_salt", hashAccount: "decoy_hash", fallbackSaltKey: "safegram_decoy_salt", fallbackHashKey: "safegram_decoy_hash") {
-            lock.lock()
-            currentState = .unlockedDecoy
-            lock.unlock()
-            return .unlockedDecoy
-        }
         return .locked
     }
 
@@ -277,20 +281,65 @@ public final class SafegramHiddenChatsManager {
         return Set(arr)
     }
 
-    private func verifyPasscodeInternal(
-        _ passcode: String,
-        saltAccount: String,
-        hashAccount: String,
-        fallbackSaltKey: String,
-        fallbackHashKey: String
-    ) -> Bool {
-        let saltHex = loadSecret(account: saltAccount) ?? defaults.string(forKey: fallbackSaltKey)
-        let expected = loadSecret(account: hashAccount) ?? defaults.string(forKey: fallbackHashKey)
-        guard let salt = saltHex, let exp = expected, !salt.isEmpty, !exp.isEmpty else {
+    private func verifyPasscodeInternal(_ passcode: String, slot: CredentialSlot) -> Bool {
+        guard let credentials = loadCredentials(slot) else {
             return false
         }
-        let actual = Self.computePbkdf2Hash(passcode: passcode, saltHex: salt)
-        return Self.constantTimeEquals(actual, exp)
+        let actual = Self.computePbkdf2Hash(passcode: passcode, saltHex: credentials.salt)
+        return Self.constantTimeEquals(actual, credentials.hash)
+    }
+
+    /// Reads a passcode's salt/hash from secure storage. Older builds also mirrored them into
+    /// UserDefaults; those copies are migrated once into the Keychain and then deleted. If the
+    /// Keychain write fails, the legacy copy keeps being read (so the user is not locked out) but
+    /// is never rewritten.
+    private func loadCredentials(_ slot: CredentialSlot) -> (salt: String, hash: String)? {
+        if let salt = loadSecret(account: slot.saltAccount), let hash = loadSecret(account: slot.hashAccount), !salt.isEmpty, !hash.isEmpty {
+            // Secure storage is authoritative; drop stale plaintext-store copies left by older builds.
+            removeLegacyCredentials(slot)
+            return (salt, hash)
+        }
+        guard let legacySalt = defaults.string(forKey: slot.legacySaltKey),
+              let legacyHash = defaults.string(forKey: slot.legacyHashKey),
+              !legacySalt.isEmpty, !legacyHash.isEmpty else {
+            return nil
+        }
+        if storeCredentials(salt: legacySalt, hash: legacyHash, slot: slot) {
+            removeLegacyCredentials(slot)
+        }
+        return (legacySalt, legacyHash)
+    }
+
+    /// Writes salt and hash to secure storage. A failed write leaves its item untouched (see
+    /// `saveSecret`), so only a salt that was written before a failed hash write is rolled back:
+    /// the slot never ends up with a salt/hash pair from different passcodes.
+    private func storeCredentials(salt: String, hash: String, slot: CredentialSlot) -> Bool {
+        let previousSalt = loadSecret(account: slot.saltAccount)
+        guard saveSecret(salt, account: slot.saltAccount) else {
+            return false
+        }
+        if saveSecret(hash, account: slot.hashAccount) {
+            return true
+        }
+        restoreSecret(previousSalt, account: slot.saltAccount)
+        return false
+    }
+
+    private func restoreSecret(_ value: String?, account: String) {
+        if let value = value {
+            _ = saveSecret(value, account: account)
+        } else {
+            deleteSecret(account: account)
+        }
+    }
+
+    private func removeLegacyCredentials(_ slot: CredentialSlot) {
+        if defaults.object(forKey: slot.legacySaltKey) != nil {
+            defaults.removeObject(forKey: slot.legacySaltKey)
+        }
+        if defaults.object(forKey: slot.legacyHashKey) != nil {
+            defaults.removeObject(forKey: slot.legacyHashKey)
+        }
     }
 
     private static func generateSaltHex() -> String {
@@ -339,23 +388,44 @@ public final class SafegramHiddenChatsManager {
         return diff == 0
     }
 
-    private func saveSecret(_ value: String, account: String) {
-        guard useKeychain else { return }
+    /// Returns true only if the value is durably stored. Updates in place (never delete-then-add),
+    /// so a failed write cannot destroy the existing secret.
+    private func saveSecret(_ value: String, account: String) -> Bool {
+        guard useKeychain else {
+            memorySecretsLock.lock()
+            memorySecrets[account] = value
+            memorySecretsLock.unlock()
+            return true
+        }
         let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: account
         ]
-        SecItemDelete(query as CFDictionary)
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        guard updateStatus == errSecItemNotFound else {
+            return false
+        }
         var addQuery = query
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(addQuery as CFDictionary, nil)
+        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }
 
     private func loadSecret(account: String) -> String? {
-        guard useKeychain else { return nil }
+        guard useKeychain else {
+            memorySecretsLock.lock()
+            defer { memorySecretsLock.unlock() }
+            return memorySecrets[account]
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -370,7 +440,12 @@ public final class SafegramHiddenChatsManager {
     }
 
     private func deleteSecret(account: String) {
-        guard useKeychain else { return }
+        guard useKeychain else {
+            memorySecretsLock.lock()
+            memorySecrets[account] = nil
+            memorySecretsLock.unlock()
+            return
+        }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,

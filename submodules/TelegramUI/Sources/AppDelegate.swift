@@ -2317,62 +2317,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         }
         self.safegramObserversRegistered = true
 
+        // Shows the in-app warning for a blocked or sanitized threat. The shields only act locally: nothing is deleted
+        // on the server, nobody is blocked and nothing is reported.
         NotificationCenter.default.addObserver(forName: .safegramThreatAlertTriggered, object: nil, queue: .main) { [weak self] notification in
             guard let strongSelf = self, let userInfo = notification.userInfo else {
                 return
             }
             let title = (userInfo["title"] as? String) ?? "🛡️ Safegram"
             let warning = (userInfo["warning"] as? String) ?? ""
-
-            if !warning.isEmpty, SafegramConfig.shared.isThreatAlertEnabled {
-                var presenter: UIViewController? = strongSelf.window?.rootViewController
-                while let presented = presenter?.presentedViewController {
-                    presenter = presented
-                }
-                if let presenter = presenter, !(presenter is UIAlertController) {
-                    let alert = UIAlertController(title: title, message: warning, preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
-                    presenter.present(alert, animated: true, completion: nil)
-                }
-            }
-
-            let rawDeleteMode = (userInfo["deleteMode"] as? Int) ?? SafegramThreatDeleteMode.localSanitize.rawValue
-            let deleteMode = SafegramThreatDeleteMode(rawValue: rawDeleteMode) ?? .localSanitize
-            let autoBlock = (userInfo["autoBlock"] as? Bool) ?? false
-
-            guard deleteMode == .serverForMe || deleteMode == .serverRevoke || autoBlock else {
+            guard !warning.isEmpty else {
                 return
             }
-
-            let rawPeerId = userInfo["peerId"] as? Int64
-            let rawMsgNamespace = userInfo["messageNamespace"] as? Int32
-            let rawMsgId = userInfo["messageId"] as? Int32
-            let rawAuthorPeerId = userInfo["authorPeerId"] as? Int64
-
-            let _ = (strongSelf.sharedContextPromise.get()
-            |> take(1)
-            |> deliverOnMainQueue).start(next: { sharedApplicationContext in
-                let _ = (sharedApplicationContext.sharedContext.activeAccountContexts
-                |> take(1)
-                |> deliverOnMainQueue).start(next: { activeAccounts in
-                    guard let primaryContext = activeAccounts.primary else {
-                        return
-                    }
-                    let account = primaryContext.account
-                    if let pId = rawPeerId, let ns = rawMsgNamespace, let mId = rawMsgId,
-                       (deleteMode == .serverForMe || deleteMode == .serverRevoke) {
-                        let messageId = MessageId(peerId: PeerId(pId), namespace: ns, id: mId)
-                        let deletionType: InteractiveMessagesDeletionType = (deleteMode == .serverRevoke) ? .forEveryone : .forLocalPeer
-                        let _ = primaryContext.engine.messages.deleteMessagesInteractively(messageIds: [messageId], type: deletionType).start()
-                    }
-                    if autoBlock, let authorRaw = rawAuthorPeerId {
-                        let authorPeerId = PeerId(authorRaw)
-                        if authorPeerId != account.peerId {
-                            let _ = primaryContext.engine.privacy.requestUpdatePeerIsBlocked(peerId: authorPeerId, isBlocked: true).start()
-                        }
-                    }
-                })
-            })
+            var presenter: UIViewController? = strongSelf.window?.rootViewController
+            while let presented = presenter?.presentedViewController {
+                presenter = presented
+            }
+            if let presenter = presenter, !(presenter is UIAlertController) {
+                let alert = UIAlertController(title: title, message: warning, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: "OK", style: .default, handler: nil))
+                presenter.present(alert, animated: true, completion: nil)
+            }
         }
 
         NotificationCenter.default.addObserver(forName: .safegramServiceMessagesReceived, object: nil, queue: .main) { [weak self] _ in

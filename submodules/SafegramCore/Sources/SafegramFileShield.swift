@@ -8,7 +8,6 @@ public enum SafegramFileThreatKind: String {
     case iosSideloadPackage    // .ipa, .tipa, .deb, .dylib
     case iosCalendarPhishing   // .ics containing phishing URLs / fake alerts
     case maliciousDocument     // RTL spoofing, double extension, PDF JS/Launch, ZIP ZipSlip, HTML/SVG/Office phishing
-    case crossPlatformMalware  // .apk, .xapk, .dex, .exe, .scr, .bat, .vbs, .msi (Forward & Family Guard)
     case blacklistedHash       // SHA-256 matched against api.safegram.uz threat database
 }
 
@@ -173,12 +172,6 @@ public final class SafegramFileShield {
         ".ipa", ".tipa", ".deb", ".dylib"
     ]
 
-    /// Extensions that cannot execute on iOS directly, MUST NOT be forwarded to Android/Windows family contacts
-    private static let crossPlatformMalwareExtensions: Set<String> = [
-        ".apk", ".xapk", ".apks", ".apkm", ".dex",
-        ".exe", ".scr", ".bat", ".cmd", ".vbs", ".msi", ".ps1", ".hta", ".jar"
-    ]
-
     public init() {
         seedDefaultRules()
     }
@@ -227,7 +220,7 @@ public final class SafegramFileShield {
         let normalizedMime = (mimeType ?? "").lowercased()
         let magicEnabled = SafegramConfig.shared.isMagicBytesScanEnabled
 
-        // 0. Unicode RTL Override Spoofing (e.g. "photo_\u{202E}gpj.apk") & Deceptive Double Extensions
+        // 0. Unicode RTL Override Spoofing (e.g. "photo_\u{202E}gpj.ipa") & Deceptive Double Extensions
         if Self.hasUnicodeRtlSpoofing(rawName) {
             return SafegramFileVerdict(
                 isHazardous: true,
@@ -246,25 +239,20 @@ public final class SafegramFileShield {
         }
 
         if Self.hasDeceptiveDoubleExtension(normalizedName) {
-            let isIosTarget = Self.iosNativeBlockExtensions.contains { normalizedName.hasSuffix($0) }
-                || Self.iosPackageExtensions.contains { normalizedName.hasSuffix($0) }
-                || Self.iosCertificateExtensions.contains { normalizedName.hasSuffix($0) }
-            if isIosTarget || SafegramConfig.shared.isApkForwardGuardEnabled {
-                return SafegramFileVerdict(
-                    isHazardous: true,
-                    blockOpenOnIos: isIosTarget,
-                    blockForwardToOthers: true,
-                    severity: isIosTarget ? "HIGH" : "MEDIUM",
-                    kind: .maliciousDocument,
-                    threatTitle: "Deceptive Double-Extension File",
-                    localizedWarning: SafegramConfig.tr(
-                        uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
-                        ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",
-                        en: "DANGER! Deceptive double-extension file disguised as an image or document!",
-                        lang: lang
-                    )
+            return SafegramFileVerdict(
+                isHazardous: true,
+                blockOpenOnIos: true,
+                blockForwardToOthers: true,
+                severity: "HIGH",
+                kind: .maliciousDocument,
+                threatTitle: "Deceptive Double-Extension File",
+                localizedWarning: SafegramConfig.tr(
+                    uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
+                    ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",
+                    en: "DANGER! Deceptive double-extension file disguised as an image or document!",
+                    lang: lang
                 )
-            }
+            )
         }
 
         // 1. Check SHA-256 Blacklist first
@@ -369,29 +357,7 @@ public final class SafegramFileShield {
             }
         }
 
-        // 6. Cross-Platform Malware (.apk / .exe / disguised JPEG.apk / MZ / classes.dex) — Family & Forward Guard!
-        let matchesCrossExt = Self.crossPlatformMalwareExtensions.contains { normalizedName.hasSuffix($0) }
-        let matchesApkOrExeMagic = magicEnabled && Self.containsApkOrExeMagicBytes(fileDataPrefix)
-        let matchesApkMime = normalizedMime.contains("vnd.android.package-archive") || normalizedMime.contains("x-msdownload")
-
-        if SafegramConfig.shared.isApkForwardGuardEnabled && (matchesCrossExt || matchesApkOrExeMagic || matchesApkMime) {
-            return SafegramFileVerdict(
-                isHazardous: true,
-                blockOpenOnIos: false,
-                blockForwardToOthers: true,
-                severity: "MEDIUM",
-                kind: .crossPlatformMalware,
-                threatTitle: "Android/Windows Malware (.APK / .EXE)",
-                localizedWarning: SafegramConfig.tr(
-                    uz: "DIQQAT — VIRUS XAVFI (.APK/.EXE)! Ushbu fayl iPhone'ga o'rnashmaydi, biroq u SMS kodlar va bank kartalarini o'g'irlovchi zararli troyan bo'lishi mumkin. Uni Android tutadigan yaqinlaringizga ASLO UZATMANG!",
-                    ru: "ОПАСНЫЙ ФАЙЛ (.APK/.EXE)! На iPhone он не установится, но это может быть банковский троян для кражи SMS-кодов. НИКОМУ НЕ ПЕРЕСЫЛАЙТЕ его на Android-устройства!",
-                    en: "MALWARE ALERT (.APK/.EXE)! While this cannot install on your iPhone, it is likely an SMS/banking trojan. NEVER forward it to family or friends using Android!",
-                    lang: lang
-                )
-            )
-        }
-
-        // 7. Malicious PDF / ZIP / HTML / SVG / Macro-Enabled Office Document Inspection
+        // 6. Malicious PDF / ZIP / HTML / SVG / Macro-Enabled Office Document Inspection
         if let pdfReason = Self.inspectPdfForThreats(fileName: normalizedName, mimeType: normalizedMime, data: fileDataPrefix) {
             return SafegramFileVerdict(
                 isHazardous: true,
@@ -456,9 +422,10 @@ public final class SafegramFileShield {
         return false
     }
 
+    /// A bait extension (image, document, media) followed by an iOS-dangerous one, e.g. `photo.jpg.mobileconfig`.
     public static func hasDeceptiveDoubleExtension(_ normalizedName: String) -> Bool {
         let baitExts = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".mp4", ".mp3", ".txt"]
-        let dangerExts = [".apk", ".exe", ".scr", ".bat", ".cmd", ".vbs", ".msi", ".ps1", ".hta", ".jar", ".mobileconfig", ".mobileprovision", ".ipa", ".p12"]
+        let dangerExts = [".mobileconfig", ".mobileprovision", ".ipa", ".p12"]
         for danger in dangerExts where normalizedName.hasSuffix(danger) {
             let stem = String(normalizedName.dropLast(danger.count))
             if baitExts.contains(where: { stem.hasSuffix($0) }) {
@@ -549,26 +516,6 @@ public final class SafegramFileShield {
         guard bytes == [0x50, 0x4B, 0x03, 0x04] else { return false }
         if let raw = String(data: data.prefix(2048), encoding: .isoLatin1) {
             return raw.contains("Payload/") && raw.contains(".app/")
-        }
-        return false
-    }
-
-    private static func containsApkOrExeMagicBytes(_ prefix: Data?) -> Bool {
-        guard let data = prefix, data.count >= 4 else { return false }
-        let magic = [UInt8](data.prefix(4))
-        // Windows PE header "MZ"
-        if magic[0] == 0x4D && magic[1] == 0x5A {
-            return true
-        }
-        // Raw DEX header "dex\n"
-        if magic == [0x64, 0x65, 0x78, 0x0A] {
-            return true
-        }
-        // ZIP container containing AndroidManifest.xml or classes.dex (even when renamed to photo.jpg!)
-        if magic == [0x50, 0x4B, 0x03, 0x04], let raw = String(data: data.prefix(4096), encoding: .isoLatin1) {
-            if raw.contains("AndroidManifest.xml") || raw.contains("classes.dex") {
-                return true
-            }
         }
         return false
     }

@@ -14,7 +14,7 @@ public final class SafegramStoryViewerController: UIViewController {
     private var likedStoryIds: Set<String> = []
     private var elapsed: TimeInterval = 0.0
     private var currentDuration: TimeInterval = 5.0
-    private var progressTimer: Timer?
+    private var progressTimer: Foundation.Timer?
 
     private let mediaContainer = UIView()
     private let textCardBackground = CAGradientLayer()
@@ -27,6 +27,9 @@ public final class SafegramStoryViewerController: UIViewController {
     private var imageTask: URLSessionDataTask?
     private let channelMediaDisposable = MetaDisposable()
     private var tempVideoUrl: URL?
+    private var playerItemStatusObservation: NSKeyValueObservation?
+    private var playerEndObserver: NSObjectProtocol?
+    private var isMediaReady: Bool = true
 
     private let topGradient = CAGradientLayer()
     private let bottomGradient = CAGradientLayer()
@@ -280,6 +283,13 @@ public final class SafegramStoryViewerController: UIViewController {
         self.imageTask?.cancel()
         self.imageTask = nil
         self.channelMediaDisposable.set(nil)
+        self.playerItemStatusObservation?.invalidate()
+        self.playerItemStatusObservation = nil
+        if let observer = self.playerEndObserver {
+            NotificationCenter.default.removeObserver(observer)
+            self.playerEndObserver = nil
+        }
+        self.isMediaReady = true
         self.player?.pause()
         self.player = nil
         self.playerLayer?.removeFromSuperlayer()
@@ -307,8 +317,52 @@ public final class SafegramStoryViewerController: UIViewController {
         self.textCardBackground.isHidden = true
         self.textOnlyScrollView.isHidden = true
         self.imageView.isHidden = true
-        let avPlayer = AVPlayer(url: url)
+        let item = AVPlayerItem(url: url)
+        let avPlayer = AVPlayer(playerItem: item)
         avPlayer.isMuted = self.isMuted
+        self.isMediaReady = false
+        let storyIndex = self.currentIndex
+        self.playerItemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
+            let status = observedItem.status
+            let duration = observedItem.duration.seconds
+            DispatchQueue.main.async {
+                guard let self = self, self.currentIndex == storyIndex else { return }
+                switch status {
+                case .readyToPlay:
+                    if duration.isFinite && duration > 0.0 {
+                        self.currentDuration = duration
+                    }
+                    self.isMediaReady = true
+                case .failed:
+                    self.player?.pause()
+                    self.playerLayer?.removeFromSuperlayer()
+                    self.playerLayer = nil
+                    self.isMediaReady = true
+                    if storyIndex < self.stories.count {
+                        self.showTextFallback(for: self.stories[storyIndex])
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        // If the item never leaves .unknown (stalled network, broken file), don't freeze the story forever.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) { [weak self, weak item] in
+            guard let self = self, let item = item, self.currentIndex == storyIndex, self.player?.currentItem === item, !self.isMediaReady else { return }
+            self.isMediaReady = true
+            if item.status != .readyToPlay {
+                self.player?.pause()
+                self.playerLayer?.removeFromSuperlayer()
+                self.playerLayer = nil
+                if storyIndex < self.stories.count {
+                    self.showTextFallback(for: self.stories[storyIndex])
+                }
+            }
+        }
+        self.playerEndObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            guard let self = self, self.currentIndex == storyIndex else { return }
+            self.elapsed = max(self.elapsed, self.currentDuration)
+        }
         let layer = AVPlayerLayer(player: avPlayer)
         layer.videoGravity = .resizeAspect
         layer.frame = self.mediaContainer.bounds
@@ -386,24 +440,24 @@ public final class SafegramStoryViewerController: UIViewController {
         } else if hasDirectTelegramChannel, let account = self.account, let chUsername = story.channelUsername, let tgMsgId = story.telegramMessageId {
             self.channelMediaDisposable.set((safegramFetchChannelStoryMedia(account: account, channelUsername: chUsername, messageId: Int32(tgMsgId))
             |> deliverOnMainQueue).start(next: { [weak self] result in
-                guard let self, self.currentIndex == index else { return }
+                guard let self, self.currentIndex == index else {
+                    // Story changed or viewer closed before the export arrived: drop the exported temp file.
+                    if let staleVideoPath = result?.videoPath {
+                        try? FileManager.default.removeItem(atPath: staleVideoPath)
+                    }
+                    return
+                }
                 guard let result = result else {
                     self.showTextFallback(for: story)
                     return
                 }
-                if result.isVideo {
-                    let tempUrl = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sg_story_\(UUID().uuidString).mp4")
-                    try? FileManager.default.removeItem(at: tempUrl)
-                    do {
-                        try FileManager.default.createSymbolicLink(at: tempUrl, withDestinationURL: URL(fileURLWithPath: result.path))
-                        self.tempVideoUrl = tempUrl
-                        self.playVideo(url: tempUrl)
-                    } catch {
-                        self.playVideo(url: URL(fileURLWithPath: result.path))
-                    }
+                if let videoPath = result.videoPath {
+                    let tempUrl = URL(fileURLWithPath: videoPath)
+                    self.tempVideoUrl = tempUrl
+                    self.playVideo(url: tempUrl)
                 } else {
                     self.spinner.stopAnimating()
-                    if let img = UIImage(contentsOfFile: result.path) {
+                    if let imageData = result.imageData, let img = UIImage(data: imageData) {
                         self.imageView.image = img
                     } else {
                         self.showTextFallback(for: story)
@@ -439,8 +493,8 @@ public final class SafegramStoryViewerController: UIViewController {
             self.showTextFallback(for: story)
         }
 
-        self.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self = self, !self.isPaused else { return }
+        self.progressTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self = self, !self.isPaused, self.isMediaReady else { return }
             self.elapsed += 0.05
             let fraction = min(1.0, Float(self.elapsed / self.currentDuration))
             if self.currentIndex < self.progressBars.count {

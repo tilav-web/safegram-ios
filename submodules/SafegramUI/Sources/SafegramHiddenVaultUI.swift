@@ -146,6 +146,18 @@ private func presentNativeTextPrompt(
     initialText: String? = nil,
     onConfirm: @escaping (String) -> Void
 ) {
+    let alert = makeNativeTextPrompt(title: title, message: message, placeholder: placeholder, isSecure: isSecure, initialText: initialText, onConfirm: onConfirm)
+    hostController?.present(alert, animated: true, completion: nil)
+}
+
+private func makeNativeTextPrompt(
+    title: String,
+    message: String,
+    placeholder: String,
+    isSecure: Bool,
+    initialText: String?,
+    onConfirm: @escaping (String) -> Void
+) -> UIAlertController {
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
     alert.addTextField { tf in
         tf.placeholder = placeholder
@@ -159,7 +171,7 @@ private func presentNativeTextPrompt(
             onConfirm(val)
         }
     }))
-    hostController?.present(alert, animated: true, completion: nil)
+    return alert
 }
 
 public func makeSafegramHiddenSettingsController(
@@ -184,7 +196,7 @@ public func makeSafegramHiddenSettingsController(
             presentNativeTextPrompt(
                 from: hostViewControllerImpl?(),
                 title: SafegramConfig.tr(uz: "Asosiy Seyf Paroli", ru: "Основной код сейфа", en: "Vault Passcode", lang: lang),
-                message: SafegramConfig.tr(uz: "Kamida 4 belgi kiriting (chat qidiruv satriga yozib seyfni ochasiz):", ru: "Введите минимум 4 символа (введите в поиске чатов для открытия сейфа):", en: "Enter at least 4 characters (type in chat search bar to open vault):", lang: lang),
+                message: SafegramConfig.tr(uz: "Kamida 4 belgi kiriting. Yashirin chatlarni ochishda shu parol so'raladi:", ru: "Введите минимум 4 символа. Этот пароль запрашивается при открытии скрытых чатов:", en: "Enter at least 4 characters. You will be asked for it when opening Hidden Chats:", lang: lang),
                 placeholder: SafegramConfig.tr(uz: "Kamida 4 belgi", ru: "Минимум 4 символа", en: "4-64 chars", lang: lang),
                 isSecure: true
             ) { code in
@@ -283,9 +295,9 @@ public func makeSafegramHiddenSettingsController(
             mgr.isAutoLockOnBackgroundEnabled
         ))
         entries.append(.passcodesInfo(theme, SafegramConfig.tr(
-            uz: "Chatni yashirish uchun chatlar ro'yxatida uning ustiga bosib turing. Seyfni ochish uchun qidiruv satriga parolingizni yozing.",
-            ru: "Чтобы скрыть чат, удерживайте его в списке чатов. Чтобы открыть сейф, введите пароль в строку поиска.",
-            en: "Long-press any chat in the chat list to hide it. Type your secret passcode into the chat search bar to unlock the vault.",
+            uz: "Chatni yashirish uchun chatlar ro'yxatida uning ustiga bosib turing. Yashirin chatlarni ochish: Safegram sozlamalari → «Yashirin chatlar» yoki pastdagi «Chatlar» tugmasini bosib turing.",
+            ru: "Чтобы скрыть чат, удерживайте его в списке чатов. Открыть скрытые чаты: Настройки Safegram → «Скрытые чаты» или удерживайте кнопку «Чаты» внизу.",
+            en: "Long-press any chat in the chat list to hide it. To open Hidden Chats: Safegram Settings → \"Hidden Chats\", or press and hold the \"Chats\" tab at the bottom.",
             lang: lang
         )))
 
@@ -471,4 +483,93 @@ public func makeSafegramHiddenVaultController(
         controller?.dismiss()
     }
     return controller
+}
+
+// MARK: - Hidden Chats entry point (Safegram settings row, Chats tab long-press menu)
+
+private func safegramVaultLockoutMessage(lang: String) -> String? {
+    let seconds = Int(ceil(SafegramHiddenChatsManager.shared.remainingLockoutSeconds()))
+    guard seconds > 0 else {
+        return nil
+    }
+    return SafegramConfig.tr(
+        uz: "Juda ko'p noto'g'ri urinish. \(seconds) soniyadan keyin qayta urinib ko'ring.",
+        ru: "Слишком много неверных попыток. Повторите через \(seconds) с.",
+        en: "Too many wrong attempts. Try again in \(seconds) s.",
+        lang: lang
+    )
+}
+
+/// The documented way into the hidden chats (App Store guideline 2.3.1: no hidden triggers): the "Hidden Chats" row of
+/// the Safegram settings and the "Hidden Chats" item of the Chats tab's long-press menu both call this.
+/// - No vault passcode yet: opens the vault settings, where it is set up.
+/// - Otherwise Face ID / Touch ID, falling back to the passcode prompt. While a decoy passcode is set, biometrics are
+///   skipped: the prompt, which takes either the real or the decoy passcode, stays the only way in, so the decoy keeps
+///   working.
+public func openSafegramHiddenChats(context: AccountContext, navigationController: NavigationController?, onUpdated: @escaping () -> Void = {}) {
+    guard let navigationController else {
+        return
+    }
+    let manager = SafegramHiddenChatsManager.shared
+    if !manager.isPasscodeConfigured {
+        navigationController.pushViewController(makeSafegramHiddenSettingsController(context: context, onUpdated: onUpdated))
+        return
+    }
+
+    let openVault: (SafegramVaultState) -> Void = { [weak navigationController] vaultState in
+        guard let navigationController, vaultState != .locked else {
+            return
+        }
+        let vaultController = makeSafegramHiddenVaultController(context: context, vaultState: vaultState, openPeer: { [weak navigationController] peerId in
+            let _ = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            |> deliverOnMainQueue).startStandalone(next: { peer in
+                guard let navigationController, let peer else {
+                    return
+                }
+                context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(peer)))
+            })
+        })
+        navigationController.pushViewController(vaultController)
+    }
+
+    let askPasscode: () -> Void = {
+        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        let lang = presentationData.strings.baseLanguageCode
+        let showError: (String) -> Void = { text in
+            context.sharedContext.mainWindow?.present(textAlertController(context: context, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), on: .root)
+        }
+        if let lockoutText = safegramVaultLockoutMessage(lang: lang) {
+            showError(lockoutText)
+            return
+        }
+        let prompt = makeNativeTextPrompt(
+            title: SafegramConfig.tr(uz: "Yashirin chatlar", ru: "Скрытые чаты", en: "Hidden Chats", lang: lang),
+            message: SafegramConfig.tr(uz: "Seyf parolini kiriting:", ru: "Введите пароль сейфа:", en: "Enter your vault passcode:", lang: lang),
+            placeholder: SafegramConfig.tr(uz: "Parol", ru: "Пароль", en: "Passcode", lang: lang),
+            isSecure: true,
+            initialText: nil,
+            onConfirm: { code in
+                let vaultState = manager.evaluatePasscode(code)
+                if vaultState != .locked {
+                    openVault(vaultState)
+                } else {
+                    showError(safegramVaultLockoutMessage(lang: lang) ?? SafegramConfig.tr(uz: "Parol noto'g'ri.", ru: "Неверный пароль.", en: "Wrong passcode.", lang: lang))
+                }
+            }
+        )
+        context.sharedContext.applicationBindings.presentNativeController(prompt)
+    }
+
+    if manager.isDecoyPasscodeConfigured {
+        askPasscode()
+    } else {
+        let lang = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
+        manager.authenticateWithBiometrics(reason: SafegramConfig.tr(uz: "Yashirin chatlarni ochish", ru: "Открыть скрытые чаты", en: "Open Hidden Chats", lang: lang), completion: { success in
+            if success {
+                openVault(.unlockedReal)
+            } else {
+                askPasscode()
+            }
+        })
+    }
 }

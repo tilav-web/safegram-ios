@@ -193,13 +193,24 @@ public func makeSafegramStorySubscriptionItem(
     )
 }
 
+/// Result of `safegramFetchChannelStoryMedia`. MediaBox files may be encrypted, so a video is exported to a
+/// plaintext temporary `.mp4` (`videoPath`; the caller must delete it) and an image is returned as bytes.
+public struct SafegramChannelStoryMedia {
+    public let videoPath: String?
+    public let imageData: Data?
+
+    public var isVideo: Bool {
+        return self.videoPath != nil
+    }
+}
+
 /// Resolves a Telegram channel post referenced by a Safegram Story (`channelUsername` + `telegramMessageId`)
-/// and fetches its photo or video file into MediaBox, returning `(localFilePath, isVideo)`.
+/// and fetches its photo or video file into MediaBox.
 public func safegramFetchChannelStoryMedia(
     account: Account,
     channelUsername: String,
     messageId: Int32
-) -> Signal<(path: String, isVideo: Bool)?, NoError> {
+) -> Signal<SafegramChannelStoryMedia?, NoError> {
     let cleanUsername = channelUsername.trimmingCharacters(in: .whitespacesAndNewlines)
         .replacingOccurrences(of: "@", with: "")
     guard !cleanUsername.isEmpty, messageId > 0 else {
@@ -217,7 +228,7 @@ public func safegramFetchChannelStoryMedia(
         }
     }
     |> take(1)
-    |> mapToSignal { peerId -> Signal<(path: String, isVideo: Bool)?, NoError> in
+    |> mapToSignal { peerId -> Signal<SafegramChannelStoryMedia?, NoError> in
         guard let peerId else {
             return .single(nil)
         }
@@ -226,7 +237,7 @@ public func safegramFetchChannelStoryMedia(
         |> `catch` { _ -> Signal<GetMessagesResult, NoError> in
             return .single(.result([]))
         }
-        |> mapToSignal { res -> Signal<(path: String, isVideo: Bool)?, NoError> in
+        |> mapToSignal { res -> Signal<SafegramChannelStoryMedia?, NoError> in
             switch res {
             case .progress:
                 return .complete()
@@ -244,7 +255,7 @@ public func safegramFetchChannelStoryMedia(
                             media: AnyMediaReference.message(message: MessageReference(msg), media: file),
                             resource: file.resource
                         )
-                        return Signal<(path: String, isVideo: Bool)?, NoError> { subscriber in
+                        return Signal<SafegramChannelStoryMedia?, NoError> { subscriber in
                             let fetchDisposable = fetchedMediaResource(
                                 mediaBox: account.postbox.mediaBox,
                                 userLocation: .peer(peerId),
@@ -256,7 +267,16 @@ public func safegramFetchChannelStoryMedia(
                                 option: .complete(waitUntilFetchStatus: true)
                             ).start(next: { data in
                                 if data.complete {
-                                    subscriber.putNext((path: data.path, isVideo: isVideo))
+                                    if isVideo {
+                                        let tempPath = NSTemporaryDirectory() + "sg_story_\(UUID().uuidString).mp4"
+                                        if data.export(to: tempPath) {
+                                            subscriber.putNext(SafegramChannelStoryMedia(videoPath: tempPath, imageData: nil))
+                                        } else {
+                                            subscriber.putNext(nil)
+                                        }
+                                    } else {
+                                        subscriber.putNext(SafegramChannelStoryMedia(videoPath: nil, imageData: data.read()))
+                                    }
                                     subscriber.putCompletion()
                                 }
                             })
@@ -271,7 +291,7 @@ public func safegramFetchChannelStoryMedia(
                             media: AnyMediaReference.message(message: MessageReference(msg), media: image),
                             resource: largest.resource
                         )
-                        return Signal<(path: String, isVideo: Bool)?, NoError> { subscriber in
+                        return Signal<SafegramChannelStoryMedia?, NoError> { subscriber in
                             let fetchDisposable = fetchedMediaResource(
                                 mediaBox: account.postbox.mediaBox,
                                 userLocation: .peer(peerId),
@@ -283,7 +303,7 @@ public func safegramFetchChannelStoryMedia(
                                 option: .complete(waitUntilFetchStatus: true)
                             ).start(next: { data in
                                 if data.complete {
-                                    subscriber.putNext((path: data.path, isVideo: false))
+                                    subscriber.putNext(SafegramChannelStoryMedia(videoPath: nil, imageData: data.read()))
                                     subscriber.putCompletion()
                                 }
                             })

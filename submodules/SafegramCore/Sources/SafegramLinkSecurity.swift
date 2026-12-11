@@ -431,7 +431,8 @@ public final class SafegramLinkSecurity {
         }
 
         // 3. Punycode / IDN Homograph Attack (e.g. xn--clck-epa.uz)
-        if host.contains("xn--") {
+        // Newer Foundation (iOS 18+/macOS 15+) may hand back the IDNA-decoded host, so also flag non-ASCII hosts.
+        if host.contains("xn--") || host.unicodeScalars.contains(where: { !$0.isASCII }) {
             return SafegramUrlVerdict(
                 isDangerous: true,
                 isHighRisk: true,

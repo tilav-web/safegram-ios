@@ -15,14 +15,15 @@ Ushbu katalogda rasmiy **Telegram-iOS 13.5** ustiga qurilgan **SafeGram iOS** ma
   * Kunduzgi urg‘u: `#10B981`, Tungi urg‘u: `#34D399`, Chiquvchi pufakchalar: `#0D7A56` / `#1E5948`.
   * Barcha 45 ta iPhone va iPad piktogrammalari SafeGram brendiga almashtirilgan.
 * **`submodules/SafegramCore` (Xavfsizlik va Maxfiylik Yadrosi):**
-  * `SafegramConfig.swift`: Ghost Mode, Anti-Delete, Edit History, View-Once, Threat Actions va App Store moderatsiyasi uchun masofaviy `reviewSafeMode` bayrog‘i.
+  * `SafegramConfig.swift`: Ghost Mode, Anti-Delete, Edit History, View-Once sozlamalari; bu to‘rttasi App Store build bayrog‘i (`isAppStoreSafeBuild`, -DSAFEGRAM_APPSTORE_SAFE) bilan o‘chiriladi. Tahdid chorasini tanlash yo‘q: xavfli kiruvchi fayl har doim faqat shu qurilmada zararsizlantiriladi (fayl olib tashlanadi, matn ogohlantirishga almashtiriladi) va ilova ichida ogohlantirish chiqadi. Serverda yoki suhbatdoshda hech narsa o‘chirilmaydi, jo‘natuvchi bloklanmaydi, tahdid haqida backendga hech narsa yuborilmaydi.
   * `SafegramFileShield.swift`:
     * **iOS Maxsus Profil/Sertifikat Blokirovkasi:** `.mobileconfig`, `.mobileprovision` (MDM/VPN/DNS o‘g‘irlovchi profillar), `.cer`/`.crt`/`.p12` (soxta SSL sertifikatlar), `.ipa`/`.tipa` va fishing `.ics` taqvim fayllari (Magic Bytes bilan!).
-    * **`.APK / .EXE` Oila va Yaqinlarni Himoyalash Qalqoni (Forward Guard):** `.apk` yoki rasm niqobidagi (`Toy_taklifnomasi.jpg` ichida `classes.dex`) troyanlarni aniqlab, Android tutadigan yaqinlarga uzatishni to‘xtatadi.
+    * **Hujjat va nom aldovlari:** Unicode RTL belgili fayl nomlari, iOS xavfli kengaytmali ikki qavatli nomlar (`Jarima.pdf.mobileconfig`, `.jpg.ipa`), JavaScript/Launch'li PDF, skriptli SVG, fishing HTML, makroli Office, ZipSlip va ichida iOS profili/`.ipa` bo‘lgan arxivlar, SHA-256 qora ro‘yxat.
+    * Android/Windows fayllari (`.apk`, `.dex`, `.exe`, MZ) iOS'da tekshirilmaydi: APK/EXE qalqoni va uzatish himoyasi olib tashlangan.
   * `SafegramLinkSecurity.swift`: `777000` login kodini (OTP) 15 daqiqa davomida begona chat/botlarga yuborish yoki forward qilishni bloklaydi + fishing domenlar (`openbudget`, `click`, `uzum`, `payme`, IP-serverlar, Punycode) qalqoni.
   * `SafegramBankManager.swift`: 45+ O‘zbekiston banklari BIN bazasi (`Uzcard 8600/5614/6262`, `Humo 9860`), Luhn Mod-10 tekshiruvi va o‘rnatilgan bank ilovalarini aniqlash.
   * `SafegramPhotoShield.swift`: Apple **`Vision` (`VNRecognizeTextRequest`)** orqali 0 MB qo‘shimcha model yuklamasdan oflayn rasm OCR + 5 toifali o‘zbek/rus/ingliz firibgarlik detektori + **`ImageIO` EXIF GPS** tekshiruvchisi.
-  * `SafegramVaultAndHistory.swift`: Face ID / Touch ID (`LocalAuthentication`) bilan yashirin chatlar hamda tahrirlangan/o‘chirilgan xabarlar xotirasi.
+  * `SafegramVaultAndHistory.swift`: Face ID / Touch ID (`LocalAuthentication`) bilan yashirin chatlar hamda tahrirlangan/o‘chirilgan xabarlar xotirasi. Yashirin chatlarga kirish faqat ochiq yo‘l bilan: Safegram sozlamalari → «Yashirin chatlar» yoki pastdagi «Chatlar» tugmasini bosib turganda chiqadigan menyudagi «Yashirin chatlar» (`openSafegramHiddenChats`, App Store 2.3.1: yashirin trigger yo‘q). Soxta (decoy) parol o‘rnatilgan bo‘lsa, Face ID o‘tkazib yuboriladi va faqat parol so‘raladi.
 * **`submodules/SafegramUI`:**
   * `SafegramSettingsController.swift`: Asosiy sozlamalar (`PeerInfoSettingsItems.swift`) ichiga ulangan to‘liq SafeGram boshqaruv paneli va **5-soniyalik `SafegramPaymentGuard` to‘lov qalqoni**.
 * **Bepul Chat Tarjimoni (`submodules/TranslateUI`):** Telegram Premiumsiz chatlarni avtomatik tarjima qilish yoqilgan.

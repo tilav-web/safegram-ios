@@ -66,7 +66,11 @@ public func customizePresentationTheme(_ theme: PresentationTheme, editing: Bool
 }
 
 /// Converts a raw Telegram theme color (either 24-bit RGB `0x00RRGGBB` or 32-bit ARGB) into a visible opaque UIColor.
+/// A raw value of 0 keeps its historical meaning ("no accent", `.clear`, later treated as the default accent).
 private func safegramOpaqueThemeColor(_ raw: UInt32) -> UIColor {
+    if raw == 0 {
+        return UIColor(argb: 0)
+    }
     if (raw & 0xff000000) == 0 {
         return UIColor(rgb: raw)
     }

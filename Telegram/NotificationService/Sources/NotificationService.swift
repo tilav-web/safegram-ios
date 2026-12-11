@@ -4,7 +4,6 @@ import UserNotifications
 import SwiftSignalKit
 import Postbox
 import TelegramCore
-import SafegramCore
 import BuildConfig
 import OpenSSLEncryptionProvider
 import TelegramUIPreferences
@@ -609,26 +608,8 @@ private struct NotificationContent: CustomStringConvertible {
     func generate() -> UNNotificationContent {
         var content = UNMutableNotificationContent()
 
-        if let senderPeerId = self.sender?.peerId.toInt64(),
-           SafegramHiddenChatsManager.shared.isPeerHidden(senderPeerId) {
-            let mgr = SafegramHiddenChatsManager.shared
-            switch mgr.notificationMode {
-            case .silent:
-                content.title = ""
-                content.body = ""
-                content.sound = nil
-                return content
-            case .disguised:
-                content.title = mgr.disguisedNotificationTitle
-                content.body = mgr.disguisedNotificationBody
-                content.sound = .default
-                return content
-            case .hiddenPreview:
-                content.title = "Safegram"
-                content.body = SafegramConfig.tr(uz: "Yangi xabar", ru: "Новое сообщение", en: "New message")
-                content.sound = .default
-                return content
-            }
+        if safegramMaskHiddenChatNotification(content, senderPeerId: self.sender?.peerId.toInt64()) {
+            return content
         }
         
         //Logger.shared.log("NotificationService", "Generating final content: \(self.description)")

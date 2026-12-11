@@ -10,16 +10,6 @@ public enum NotificationTokenType {
     case voip
 }
 
-private func safegramExtractWebPushEndpoint(from subscriptionJson: String) -> String? {
-    guard let data = subscriptionJson.data(using: .utf8),
-          let obj = try? JSONSerialization.jsonObject(with: data, options: []) as? [String: Any],
-          let endpoint = obj["endpoint"] as? String,
-          !endpoint.isEmpty else {
-        return nil
-    }
-    return endpoint
-}
-
 func _internal_unregisterNotificationToken(account: Account, token: Data, type: NotificationTokenType, otherAccountUserIds: [PeerId.Id]) -> Signal<Never, NoError> {
     let mappedType: Int32
     let tokenHex = hexString(token)
@@ -34,24 +24,8 @@ func _internal_unregisterNotificationToken(account: Account, token: Data, type: 
     |> retryRequest
     |> ignoreValues
 
-    if case .aps = type,
-       let webPushJson = SafegramSyncService.shared.cachedWebPushSubscriptionJson(forApnsTokenHex: tokenHex) {
-        let webPushUnregister = account.network.request(Api.functions.account.unregisterDevice(tokenType: 10, token: webPushJson, otherUids: otherIds))
-        |> `catch` { _ -> Signal<Api.Bool, NoError> in
-            return .single(.boolFalse)
-        }
-        |> ignoreValues
-        if let endpoint = safegramExtractWebPushEndpoint(from: webPushJson) {
-            let simplePushUnregister = account.network.request(Api.functions.account.unregisterDevice(tokenType: 4, token: endpoint, otherUids: otherIds))
-            |> `catch` { _ -> Signal<Api.Bool, NoError> in
-                return .single(.boolFalse)
-            }
-            |> ignoreValues
-            return combineLatest(primaryUnregister, webPushUnregister, simplePushUnregister)
-            |> ignoreValues
-        }
-        return combineLatest(primaryUnregister, webPushUnregister)
-        |> ignoreValues
+    if case .aps = type, let safegramUnregister = safegramUnregisterWebPushTokens(account: account, tokenHex: tokenHex, otherIds: otherIds, primaryUnregister: primaryUnregister) {
+        return safegramUnregister
     }
     return primaryUnregister
 }
@@ -92,62 +66,7 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
         }
 
         if case .aps = type {
-            let tgUid = String(account.peerId.id._internalGetInt64Value())
-            // Register Safegram's WebPush (token_type=10) -> APNs bridge WITHOUT racing against
-            // token_type=1 (Telegram only keeps one push token per auth_key_id, and third-party
-            // my.telegram.org apps cannot upload APNs certs for token_type=1).
-            return Signal<String?, NoError> { subscriber in
-                SafegramSyncService.shared.registerWebPushBridge(
-                    apnsTokenHex: tokenHex,
-                    telegramId: tgUid,
-                    sandbox: sandbox
-                ) { subJson in
-                    subscriber.putNext(subJson)
-                    subscriber.putCompletion()
-                }
-                return EmptyDisposable
-            }
-            |> mapToSignal { subJson -> Signal<Bool, NoError> in
-                guard let subJson = subJson, !subJson.isEmpty else {
-                    return primaryRegister()
-                }
-                // WebPush (token_type=10) uses RFC 8291 p256dh/auth keys inside token JSON,
-                // so MTProto `secret` MUST be empty (non-empty secret causes rejection on WebPush).
-                return account.network.request(Api.functions.account.registerDevice(
-                    flags: flags,
-                    tokenType: 10,
-                    token: subJson,
-                    appSandbox: .boolFalse,
-                    secret: Buffer(data: Data()),
-                    otherUids: otherIds
-                ))
-                |> map { _ -> Bool in
-                    Logger.shared.log("SafegramPush", "Registered Telegram WebPush (tokenType=10) successfully")
-                    return true
-                }
-                |> `catch` { error -> Signal<Bool, NoError> in
-                    Logger.shared.log("SafegramPush", "WebPush tokenType=10 failed (\(error.errorDescription ?? "unknown")), falling back to SimplePush (tokenType=4)")
-                    if let endpoint = safegramExtractWebPushEndpoint(from: subJson) {
-                        return account.network.request(Api.functions.account.registerDevice(
-                            flags: flags,
-                            tokenType: 4,
-                            token: endpoint,
-                            appSandbox: .boolFalse,
-                            secret: Buffer(data: Data()),
-                            otherUids: otherIds
-                        ))
-                        |> map { _ -> Bool in
-                            Logger.shared.log("SafegramPush", "Registered Telegram SimplePush (tokenType=4) fallback successfully")
-                            return true
-                        }
-                        |> `catch` { fallbackErr -> Signal<Bool, NoError> in
-                            Logger.shared.log("SafegramPush", "SimplePush tokenType=4 also failed (\(fallbackErr.errorDescription ?? "unknown"))")
-                            return .single(true)
-                        }
-                    }
-                    return .single(true)
-                }
-            }
+            return safegramRegisterApsTokenViaWebPushBridge(account: account, flags: flags, tokenHex: tokenHex, sandbox: sandbox, otherIds: otherIds, primaryRegister: primaryRegister)
         }
 
         return primaryRegister()

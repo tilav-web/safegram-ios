@@ -232,30 +232,7 @@ func infoItems(
         }
         
         if SafegramConfig.shared.isShowChatId {
-            let rawId = user.id.id._internalGetInt64Value()
-            let dcSuffix: String
-            if let rep = user.profileImageRepresentations.first, let res = rep.resource as? CloudPeerPhotoSizeMediaResource {
-                dcSuffix = " • DC\(res.datacenterId)"
-            } else {
-                dcSuffix = ""
-            }
-            let idText = "\(rawId)\(dcSuffix)"
-            items[currentPeerInfoSection]!.append(
-                PeerInfoScreenLabeledValueItem(
-                    id: 9950,
-                    label: "ID",
-                    text: idText,
-                    textColor: .primary,
-                    action: { _, _ in
-                        UIPasteboard.general.string = "\(rawId)"
-                    },
-                    longTapAction: nil,
-                    contextAction: nil,
-                    requestLayout: { animated in
-                        interaction.requestLayout(animated)
-                    }
-                )
-            )
+            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9950, rawIdText: "\(user.id.id._internalGetInt64Value())", profileImageRepresentations: user.profileImageRepresentations, interaction: interaction))
         }
         if let cachedData = data.cachedData as? CachedUserData {
             if let birthday = cachedData.birthday {
@@ -682,29 +659,7 @@ func infoItems(
         let ItemCommunity = 12
 
         if SafegramConfig.shared.isShowChatId {
-            let channelRawId = "-100\(channel.id.id._internalGetInt64Value())"
-            let dcSuffix: String
-            if let rep = channel.profileImageRepresentations.first, let res = rep.resource as? CloudPeerPhotoSizeMediaResource {
-                dcSuffix = " • DC\(res.datacenterId)"
-            } else {
-                dcSuffix = ""
-            }
-            items[currentPeerInfoSection]!.append(
-                PeerInfoScreenLabeledValueItem(
-                    id: 9951,
-                    label: "ID",
-                    text: "\(channelRawId)\(dcSuffix)",
-                    textColor: .primary,
-                    action: { _, _ in
-                        UIPasteboard.general.string = channelRawId
-                    },
-                    longTapAction: nil,
-                    contextAction: nil,
-                    requestLayout: { animated in
-                        interaction.requestLayout(animated)
-                    }
-                )
-            )
+            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9951, rawIdText: "-100\(channel.id.id._internalGetInt64Value())", profileImageRepresentations: channel.profileImageRepresentations, interaction: interaction))
         }
         
         if let _ = data.threadData {

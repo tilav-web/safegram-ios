@@ -23,9 +23,10 @@ private final class SafegramSettingsArguments {
     let toggleViewOnce: (Bool) -> Void
     let toggleConfirmVoiceVideo: (Bool) -> Void
     let toggleVoiceToText: (Bool) -> Void
-    let openDownloadBooster: () -> Void
+    let toggleShareProfile: (Bool) -> Void
     let toggleIosProfileShield: (Bool) -> Void
-    let openThreatActions: () -> Void
+    let toggleOtpProtection: (Bool) -> Void
+    let openHiddenChats: () -> Void
     let openHiddenVaultSettings: () -> Void
     let openChannel: () -> Void
 
@@ -43,9 +44,10 @@ private final class SafegramSettingsArguments {
         toggleViewOnce: @escaping (Bool) -> Void,
         toggleConfirmVoiceVideo: @escaping (Bool) -> Void,
         toggleVoiceToText: @escaping (Bool) -> Void,
-        openDownloadBooster: @escaping () -> Void,
+        toggleShareProfile: @escaping (Bool) -> Void,
         toggleIosProfileShield: @escaping (Bool) -> Void,
-        openThreatActions: @escaping () -> Void,
+        toggleOtpProtection: @escaping (Bool) -> Void,
+        openHiddenChats: @escaping () -> Void,
         openHiddenVaultSettings: @escaping () -> Void,
         openChannel: @escaping () -> Void
     ) {
@@ -62,9 +64,10 @@ private final class SafegramSettingsArguments {
         self.toggleViewOnce = toggleViewOnce
         self.toggleConfirmVoiceVideo = toggleConfirmVoiceVideo
         self.toggleVoiceToText = toggleVoiceToText
-        self.openDownloadBooster = openDownloadBooster
+        self.toggleShareProfile = toggleShareProfile
         self.toggleIosProfileShield = toggleIosProfileShield
-        self.openThreatActions = openThreatActions
+        self.toggleOtpProtection = toggleOtpProtection
+        self.openHiddenChats = openHiddenChats
         self.openHiddenVaultSettings = openHiddenVaultSettings
         self.openChannel = openChannel
     }
@@ -73,14 +76,15 @@ private final class SafegramSettingsArguments {
 private enum SafegramSettingsSection: Int32 {
     case security
     case ghost
+    case hiddenChats
     case capabilities
     case about
 }
 
 private enum SafegramSettingsEntry: ItemListNodeEntry {
     case securityHeader(PresentationTheme, String)
-    case threatActions(PresentationTheme, String, String)
     case iosProfileShield(PresentationTheme, String, String, Bool)
+    case otpProtection(PresentationTheme, String, String, Bool)
     case securityInfo(PresentationTheme, String)
 
     case ghostHeader(PresentationTheme, String)
@@ -92,15 +96,18 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     case hideTyping(PresentationTheme, String, String, Bool)
     case ghostInfo(PresentationTheme, String)
 
-    case capabilitiesHeader(PresentationTheme, String)
+    case hiddenChats(PresentationTheme, String)
     case hiddenVault(PresentationTheme, String, String)
+    case hiddenChatsInfo(PresentationTheme, String)
+
+    case capabilitiesHeader(PresentationTheme, String)
     case showChatId(PresentationTheme, String, String, Bool)
     case antiDelete(PresentationTheme, String, String, Bool)
     case editHistory(PresentationTheme, String, String, Bool)
     case saveViewOnce(PresentationTheme, String, String, Bool)
     case confirmVoiceVideo(PresentationTheme, String, String, Bool)
     case voiceToText(PresentationTheme, String, String, Bool)
-    case downloadBooster(PresentationTheme, String, String)
+    case shareProfile(PresentationTheme, String, String, Bool)
 
     case aboutHeader(PresentationTheme, String)
     case aboutVersion(PresentationTheme, String, String)
@@ -108,11 +115,13 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .securityHeader, .threatActions, .iosProfileShield, .securityInfo:
+        case .securityHeader, .iosProfileShield, .otpProtection, .securityInfo:
             return SafegramSettingsSection.security.rawValue
         case .ghostHeader, .ghostMaster, .hideRead, .autoReadOnReply, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
             return SafegramSettingsSection.ghost.rawValue
-        case .capabilitiesHeader, .hiddenVault, .showChatId, .antiDelete, .editHistory, .saveViewOnce, .confirmVoiceVideo, .voiceToText, .downloadBooster:
+        case .hiddenChats, .hiddenVault, .hiddenChatsInfo:
+            return SafegramSettingsSection.hiddenChats.rawValue
+        case .capabilitiesHeader, .showChatId, .antiDelete, .editHistory, .saveViewOnce, .confirmVoiceVideo, .voiceToText, .shareProfile:
             return SafegramSettingsSection.capabilities.rawValue
         case .aboutHeader, .aboutVersion, .aboutChannel:
             return SafegramSettingsSection.about.rawValue
@@ -122,8 +131,8 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     var stableId: Int32 {
         switch self {
         case .securityHeader: return 1
-        case .threatActions: return 2
         case .iosProfileShield: return 4
+        case .otpProtection: return 5
         case .securityInfo: return 7
         case .ghostHeader: return 10
         case .ghostMaster: return 11
@@ -133,26 +142,28 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case .hideStories: return 16
         case .hideTyping: return 17
         case .ghostInfo: return 18
-        case .capabilitiesHeader: return 20
+        case .hiddenChats: return 20
         case .hiddenVault: return 21
-        case .showChatId: return 22
-        case .antiDelete: return 23
-        case .editHistory: return 24
-        case .saveViewOnce: return 25
-        case .confirmVoiceVideo: return 26
-        case .voiceToText: return 27
-        case .downloadBooster: return 28
-        case .aboutHeader: return 30
-        case .aboutVersion: return 31
-        case .aboutChannel: return 32
+        case .hiddenChatsInfo: return 22
+        case .capabilitiesHeader: return 30
+        case .showChatId: return 31
+        case .antiDelete: return 32
+        case .editHistory: return 33
+        case .saveViewOnce: return 34
+        case .confirmVoiceVideo: return 35
+        case .voiceToText: return 36
+        case .shareProfile: return 37
+        case .aboutHeader: return 40
+        case .aboutVersion: return 41
+        case .aboutChannel: return 42
         }
     }
 
     static func ==(lhs: SafegramSettingsEntry, rhs: SafegramSettingsEntry) -> Bool {
         switch (lhs, rhs) {
         case let (.securityHeader(t1, s1), .securityHeader(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.threatActions(t1, s1, v1), .threatActions(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.iosProfileShield(t1, s1, d1, b1), .iosProfileShield(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
+        case let (.otpProtection(t1, s1, d1, b1), .otpProtection(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.securityInfo(t1, s1), .securityInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostHeader(t1, s1), .ghostHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostMaster(t1, s1, d1, b1), .ghostMaster(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -162,15 +173,17 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let (.hideStories(t1, s1, d1, b1), .hideStories(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.hideTyping(t1, s1, d1, b1), .hideTyping(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.ghostInfo(t1, s1), .ghostInfo(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.capabilitiesHeader(t1, s1), .capabilitiesHeader(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.hiddenChats(t1, s1), .hiddenChats(t2, s2)): return t1 === t2 && s1 == s2
         case let (.hiddenVault(t1, s1, v1), .hiddenVault(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
+        case let (.hiddenChatsInfo(t1, s1), .hiddenChatsInfo(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.capabilitiesHeader(t1, s1), .capabilitiesHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.showChatId(t1, s1, d1, b1), .showChatId(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.antiDelete(t1, s1, d1, b1), .antiDelete(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.editHistory(t1, s1, d1, b1), .editHistory(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.saveViewOnce(t1, s1, d1, b1), .saveViewOnce(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.confirmVoiceVideo(t1, s1, d1, b1), .confirmVoiceVideo(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.voiceToText(t1, s1, d1, b1), .voiceToText(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.downloadBooster(t1, s1, v1), .downloadBooster(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
+        case let (.shareProfile(t1, s1, d1, b1), .shareProfile(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.aboutHeader(t1, s1), .aboutHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.aboutVersion(t1, s1, v1), .aboutVersion(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.aboutChannel(t1, s1, v1), .aboutChannel(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
@@ -187,15 +200,15 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .securityHeader(_, text), let .ghostHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .threatActions(_, title, value):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: value, sectionId: self.section, style: .blocks, action: {
-                arguments.openThreatActions()
-            })
         case let .iosProfileShield(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleIosProfileShield(v)
             })
-        case let .securityInfo(_, text), let .ghostInfo(_, text):
+        case let .otpProtection(_, title, subtitle, value):
+            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
+                arguments.toggleOtpProtection(v)
+            })
+        case let .securityInfo(_, text), let .ghostInfo(_, text), let .hiddenChatsInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .ghostMaster(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
@@ -221,6 +234,10 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let .hideTyping(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleHideTyping(v)
+            })
+        case let .hiddenChats(_, title):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.openHiddenChats()
             })
         case let .hiddenVault(_, title, value):
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: value, sectionId: self.section, style: .blocks, action: {
@@ -250,9 +267,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleVoiceToText(v)
             })
-        case let .downloadBooster(_, title, value):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: value, sectionId: self.section, style: .blocks, action: {
-                arguments.openDownloadBooster()
+        case let .shareProfile(_, title, subtitle, value):
+            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
+                arguments.toggleShareProfile(v)
             })
         case let .aboutVersion(_, title, value):
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: value, sectionId: self.section, style: .blocks, disclosureStyle: .none, action: nil)
@@ -272,29 +289,27 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
 
     // 1. Security Section
     entries.append(.securityHeader(theme, SafegramConfig.tr(uz: "XAVFSIZLIK VA QALQONLAR", ru: "БЕЗОПАСНОСТЬ И ЩИТЫ", en: "SECURITY SHIELDS", lang: lang)))
-    let modeLabel: String
-    switch cfg.threatDeleteMode {
-    case .localSanitize: modeLabel = SafegramConfig.tr(uz: "Zararsizlantirish", ru: "Обезвредить", en: "Sanitize", lang: lang)
-    case .serverForMe: modeLabel = SafegramConfig.tr(uz: "Menda o'chirish", ru: "У меня", en: "For me", lang: lang)
-    case .serverRevoke: modeLabel = SafegramConfig.tr(uz: "Ikkala tomon", ru: "У обоих", en: "Both sides", lang: lang)
-    case .none: modeLabel = SafegramConfig.tr(uz: "Ogohlantirish", ru: "Сигнал", en: "Alert only", lang: lang)
-    }
-    entries.append(.threatActions(theme, SafegramConfig.tr(uz: "Tahdid chorasi", ru: "Мера при угрозе", en: "Threat Action", lang: lang), modeLabel))
     entries.append(.iosProfileShield(
         theme,
         SafegramConfig.tr(uz: "iOS profil himoyasi", ru: "Защита профилей iOS", en: "iOS Profile Shield", lang: lang),
         SafegramConfig.tr(uz: "Zararli .mobileconfig va MDM sertifikatlarini bloklaydi", ru: "Блокирует опасные .mobileconfig и MDM-профили", en: "Blocks dangerous .mobileconfig and MDM profiles", lang: lang),
         cfg.isIosProfileShieldEnabled
     ))
+    entries.append(.otpProtection(
+        theme,
+        SafegramConfig.tr(uz: "Login kodlarini ekrandan yashirish", ru: "Скрывать коды входа с экрана", en: "Hide Login Codes from Capture", lang: lang),
+        SafegramConfig.tr(uz: "Telegram (777000) chatidagi kodlar skrinshot, ekran yozuvi va translyatsiyada ko'rinmaydi", ru: "Коды в чате Telegram (777000) не видны на скриншотах, записи и трансляции экрана", en: "Codes in the Telegram (777000) chat are blank in screenshots, screen recordings and mirroring", lang: lang),
+        cfg.isOtpProtectionEnabled
+    ))
     entries.append(.securityInfo(theme, SafegramConfig.tr(
-        uz: "777000 login kodlarini (matn va skrinshotda) o'g'irlashdan himoya va 5 soniyalik bank karta qalqoni doimiy faol.",
-        ru: "Защита кодов входа 777000 (текст и скриншоты) и 5-секундный щит переводов по картам активны всегда.",
-        en: "777000 login OTP protection (text & screenshots) and 5-second bank card guard are always active.",
+        uz: "777000 login kodini matn yoki rasm (skrinshot) orqali boshqa chatga yuborish va 777000 xabarlarini uzatish doim bloklanadi. 5 soniyalik bank karta qalqoni ham doimiy faol. Kiruvchi xavfli fayl faqat shu qurilmada zararsizlantiriladi va ogohlantirish ko'rsatiladi.",
+        ru: "Отправка кода входа 777000 текстом или фото (скриншотом) в другие чаты и пересылка сообщений 777000 всегда блокируются. 5-секундный щит переводов по картам тоже активен всегда. Опасный входящий файл обезвреживается только на этом устройстве, с предупреждением.",
+        en: "Sending a 777000 login code to other chats as text or a photo (screenshot), and forwarding 777000 messages, is always blocked. The 5-second bank card guard is always active too. A dangerous incoming file is sanitized on this device only, with a warning.",
         lang: lang
     )))
 
     // 2. Ghost Mode
-    if !cfg.isReviewSafeMode {
+    if !SafegramConfig.isAppStoreSafeBuild {
         entries.append(.ghostHeader(theme, SafegramConfig.tr(uz: "SHARPA REJIMI", ru: "РЕЖИМ НЕВИДИМКИ", en: "GHOST MODE", lang: lang)))
         let ghostOn = cfg.isGhostModeActive
         entries.append(.ghostMaster(
@@ -343,18 +358,26 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         )))
     }
 
-    // 3. Capabilities Section
+    // 3. Hidden Chats (the documented way into the vault; also the Chats tab's long-press menu)
+    entries.append(.hiddenChats(theme, SafegramConfig.tr(uz: "Yashirin chatlar", ru: "Скрытые чаты", en: "Hidden Chats", lang: lang)))
+    let vaultLabel = SafegramHiddenChatsManager.shared.isPasscodeConfigured ? SafegramConfig.tr(uz: "O'rnatilgan", ru: "Установлен", en: "Set", lang: lang) : SafegramConfig.tr(uz: "O'rnatish", ru: "Настроить", en: "Set up", lang: lang)
+    entries.append(.hiddenVault(theme, SafegramConfig.tr(uz: "Seyf paroli va sozlamalari", ru: "Пароль и настройки сейфа", en: "Vault Passcode & Settings", lang: lang), vaultLabel))
+    entries.append(.hiddenChatsInfo(theme, SafegramConfig.tr(
+        uz: "Yashirin chatlar parol yoki Face ID/Touch ID bilan ochiladi. Chatni yashirish uchun chatlar ro'yxatida uning ustiga bosib turing. Tezkor kirish: pastdagi «Chatlar» tugmasini bosib turing.",
+        ru: "Скрытые чаты открываются по паролю или Face ID/Touch ID. Чтобы скрыть чат, удерживайте его в списке чатов. Быстрый доступ: удерживайте кнопку «Чаты» внизу экрана.",
+        en: "Hidden Chats open with your passcode or Face ID/Touch ID. To hide a chat, press and hold it in the chat list. Quick access: press and hold the \"Chats\" tab at the bottom.",
+        lang: lang
+    )))
+
+    // 4. Capabilities Section
     entries.append(.capabilitiesHeader(theme, SafegramConfig.tr(uz: "QO'SHIMCHA IMKONIYATLAR", ru: "ДОПОЛНИТЕЛЬНО", en: "CAPABILITIES", lang: lang)))
-    let vaultCount = SafegramHiddenChatsManager.shared.hiddenPeerIds().count
-    let vaultLabel = SafegramHiddenChatsManager.shared.isPasscodeConfigured ? "\(vaultCount)" : SafegramConfig.tr(uz: "O'rnatish", ru: "Настроить", en: "Set up", lang: lang)
-    entries.append(.hiddenVault(theme, SafegramConfig.tr(uz: "Yashirin chatlar seyfi", ru: "Скрытые чаты (Сейф)", en: "Hidden Chats Vault", lang: lang), vaultLabel))
     entries.append(.showChatId(
         theme,
         SafegramConfig.tr(uz: "Chat va Profil ID", ru: "Показывать ID", en: "Show Chat & User ID", lang: lang),
         SafegramConfig.tr(uz: "Profil va guruh ma'lumotlarida raqamli ID ni ko'rsatadi", ru: "Отображает числовой ID в профилях и группах", en: "Display numeric IDs in profiles and groups", lang: lang),
         cfg.isShowChatId
     ))
-    if !cfg.isReviewSafeMode {
+    if !SafegramConfig.isAppStoreSafeBuild {
         entries.append(.antiDelete(
             theme,
             SafegramConfig.tr(uz: "O'chirilgan xabarlarni saqlash", ru: "Анти-удаление сообщений", en: "Save Deleted Messages", lang: lang),
@@ -386,15 +409,14 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         SafegramConfig.tr(uz: "Ovozli xabarlarni Premiumsiz matnga aylantiradi", ru: "Расшифровка голосовых сообщений без Premium", en: "Transcribe voice messages without Premium", lang: lang),
         cfg.isVoiceToTextEnabled
     ))
-    let boosterLabel: String
-    switch cfg.downloadBoosterMode {
-    case .normal: boosterLabel = SafegramConfig.tr(uz: "Oddiy (8x)", ru: "Обычный (8x)", en: "Normal (8x)", lang: lang)
-    case .fast: boosterLabel = SafegramConfig.tr(uz: "Tez (12x)", ru: "Быстрый (12x)", en: "Fast (12x)", lang: lang)
-    case .turbo: boosterLabel = SafegramConfig.tr(uz: "Turbo (16x)", ru: "Турбо (16x)", en: "Turbo (16x)", lang: lang)
-    }
-    entries.append(.downloadBooster(theme, SafegramConfig.tr(uz: "Yuklab olish tezligi", ru: "Ускорение загрузки", en: "Download Booster", lang: lang), boosterLabel))
+    entries.append(.shareProfile(
+        theme,
+        SafegramConfig.tr(uz: "Profil ma'lumotlarini yuborish", ru: "Отправлять данные профиля", en: "Share profile data", lang: lang),
+        SafegramConfig.tr(uz: "Ism, username va qurilma modeli Safegram serveriga yuboriladi. O'chiq bo'lsa faqat bildirishnoma uchun zarur ma'lumot yuboriladi.", ru: "Имя, username и модель устройства отправляются на сервер Safegram. Если выключено, отправляются только данные, необходимые для уведомлений.", en: "Your name, username and device model are sent to the Safegram server. When off, only the data required for notifications is sent.", lang: lang),
+        cfg.isShareProfileEnabled
+    ))
 
-    // 4. About Section
+    // 5. About Section
     entries.append(.aboutHeader(theme, SafegramConfig.tr(uz: "SAFEGRAM HAQIDA", ru: "О SAFEGRAM", en: "ABOUT SAFEGRAM", lang: lang)))
     entries.append(.aboutVersion(theme, "Safegram iOS", "v13.5 Emerald"))
     entries.append(.aboutChannel(theme, SafegramConfig.tr(uz: "Rasmiy kanal", ru: "Официальный канал", en: "Official Channel", lang: lang), "@tilav_channel"))
@@ -411,6 +433,7 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
     }
 
     var presentControllerImpl: ((ViewController) -> Void)?
+    var navigationControllerImpl: (() -> NavigationController?)?
 
     let arguments = SafegramSettingsArguments(
         toggleGhostEnable: { v in SafegramConfig.shared.isGhostModeEnabled = v; bump() },
@@ -426,59 +449,11 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
         toggleViewOnce: { v in SafegramConfig.shared.isSaveViewOnceEnabled = v; bump() },
         toggleConfirmVoiceVideo: { v in SafegramConfig.shared.isConfirmVoiceVideoEnabled = v; bump() },
         toggleVoiceToText: { v in SafegramConfig.shared.isVoiceToTextEnabled = v; bump() },
-        openDownloadBooster: {
-            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-            let lang = presentationData.strings.baseLanguageCode
-            let sheet = ActionSheetController(presentationData: presentationData)
-            let modes: [(SafegramDownloadBoosterMode, String)] = [
-                (.normal, SafegramConfig.tr(uz: "Oddiy (8 oqim)", ru: "Обычный (8 потоков)", en: "Normal (8 streams)", lang: lang)),
-                (.fast, SafegramConfig.tr(uz: "Tez (12 oqim)", ru: "Быстрый (12 потоков)", en: "Fast (12 streams)", lang: lang)),
-                (.turbo, SafegramConfig.tr(uz: "Turbo (16 oqim)", ru: "Турбо (16 потоков)", en: "Turbo (16 streams)", lang: lang))
-            ]
-            let items: [ActionSheetItem] = modes.map { mode, label in
-                ActionSheetButtonItem(title: label, color: .accent, action: { [weak sheet] in
-                    sheet?.dismissAnimated()
-                    SafegramConfig.shared.downloadBoosterMode = mode
-                    bump()
-                })
-            }
-            sheet.setItemGroups([
-                ActionSheetItemGroup(items: items),
-                ActionSheetItemGroup(items: [
-                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak sheet] in
-                        sheet?.dismissAnimated()
-                    })
-                ])
-            ])
-            presentControllerImpl?(sheet)
-        },
+        toggleShareProfile: { v in SafegramConfig.shared.isShareProfileEnabled = v; bump() },
         toggleIosProfileShield: { v in SafegramConfig.shared.isIosProfileShieldEnabled = v; bump() },
-        openThreatActions: {
-            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-            let lang = presentationData.strings.baseLanguageCode
-            let sheet = ActionSheetController(presentationData: presentationData)
-            let modes: [(SafegramThreatDeleteMode, String)] = [
-                (.localSanitize, SafegramConfig.tr(uz: "Zararsizlantirish (Tavsiya)", ru: "Обезвредить (Рекомендуется)", en: "Sanitize locally (Recommended)", lang: lang)),
-                (.serverForMe, SafegramConfig.tr(uz: "Barcha qurilmalarda o'chirish", ru: "Удалить на всех устройствах", en: "Delete on all my devices", lang: lang)),
-                (.serverRevoke, SafegramConfig.tr(uz: "Ikkala tomondan o'chirish", ru: "Удалить для обеих сторон", en: "Delete for both sides", lang: lang)),
-                (.none, SafegramConfig.tr(uz: "Faqat ogohlantirish", ru: "Только предупреждение", en: "Alert only (Do not delete)", lang: lang))
-            ]
-            let items: [ActionSheetItem] = modes.map { mode, label in
-                ActionSheetButtonItem(title: label, color: .accent, action: { [weak sheet] in
-                    sheet?.dismissAnimated()
-                    SafegramConfig.shared.threatDeleteMode = mode
-                    bump()
-                })
-            }
-            sheet.setItemGroups([
-                ActionSheetItemGroup(items: items),
-                ActionSheetItemGroup(items: [
-                    ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, color: .accent, font: .bold, action: { [weak sheet] in
-                        sheet?.dismissAnimated()
-                    })
-                ])
-            ])
-            presentControllerImpl?(sheet)
+        toggleOtpProtection: { v in SafegramConfig.shared.isOtpProtectionEnabled = v; bump() },
+        openHiddenChats: {
+            openSafegramHiddenChats(context: context, navigationController: navigationControllerImpl?(), onUpdated: { bump() })
         },
         openHiddenVaultSettings: {
             let vaultSettings = makeSafegramHiddenSettingsController(context: context, onUpdated: { bump() })
@@ -513,6 +488,9 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
     let controller = ItemListController(context: context, state: signal)
     presentControllerImpl = { [weak controller] c in
         controller?.present(c, in: .window(.root))
+    }
+    navigationControllerImpl = { [weak controller] in
+        return (controller?.navigationController as? NavigationController) ?? (context.sharedContext.mainWindow?.viewController as? NavigationController)
     }
     return controller
 }

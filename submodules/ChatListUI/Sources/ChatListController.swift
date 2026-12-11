@@ -4050,48 +4050,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             if case .chatList(.root) = strongSelf.location {
             } else if case .chatList(.archive) = strongSelf.location {
                 isArchiveMode = true
-                let langCode = strongSelf.presentationData.strings.baseLanguageCode.lowercased()
-                let archiveSpecs: [(Int32, String, ChatListFilterPeerCategories)]
-                if langCode.hasPrefix("uz") {
-                    archiveSpecs = [
-                        (-201, "Shaxsiy", [.contacts, .nonContacts]),
-                        (-202, "Guruhlar", [.groups]),
-                        (-203, "Kanallar", [.channels]),
-                        (-204, "Botlar", [.bots])
-                    ]
-                } else if langCode.hasPrefix("ru") {
-                    archiveSpecs = [
-                        (-201, "Личные", [.contacts, .nonContacts]),
-                        (-202, "Группы", [.groups]),
-                        (-203, "Каналы", [.channels]),
-                        (-204, "Боты", [.bots])
-                    ]
-                } else {
-                    archiveSpecs = [
-                        (-201, "Personal", [.contacts, .nonContacts]),
-                        (-202, "Groups", [.groups]),
-                        (-203, "Channels", [.channels]),
-                        (-204, "Bots", [.bots])
-                    ]
-                }
-                resolvedItems = [.all(unreadCount: 0)]
-                archiveFilters = [.all]
-                for (aid, name, cats) in archiveSpecs {
-                    let title = ChatFolderTitle(text: name, entities: [], enableAnimations: false)
-                    resolvedItems.append(.filter(id: aid, text: title, unread: ChatListFilterTabEntryUnreadCount(value: 0, hasUnmuted: false)))
-                    let data = ChatListFilterData(
-                        isShared: false,
-                        hasSharedLinks: false,
-                        categories: cats,
-                        excludeMuted: false,
-                        excludeRead: false,
-                        excludeArchived: true,
-                        includePeers: ChatListFilterIncludePeers(),
-                        excludePeers: [],
-                        color: nil
-                    )
-                    archiveFilters.append(.filter(.filter(id: aid, title: title, emoticon: nil, data: data)))
-                }
+                (resolvedItems, archiveFilters) = safegramArchiveFolderTabs(languageCode: strongSelf.presentationData.strings.baseLanguageCode)
             } else {
                 resolvedItems = []
             }
@@ -6935,6 +6894,8 @@ public func presentChatListTabBarMenu(
             }
         }
         
+        items.append(contentsOf: safegramChatListTabBarMenuItems(context: context, presentationData: presentationData))
+        
         let controller = makeContextController(context: context, presentationData: presentationData, source: .reference(ChatListTabBarContextReferenceContentSource(sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)
     })
@@ -7323,21 +7284,14 @@ private final class ChatListLocationContext {
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
         }
-        if case .chatList(.root) = self.location, SafegramConfig.shared.isGhostModeEnabled && !SafegramConfig.shared.isReviewSafeMode {
+        if case .chatList(.root) = self.location, SafegramConfig.shared.isGhostModeEnabled {
             let active = SafegramConfig.shared.isGhostModeActive
             result.append(NavigationBarComponent.Button(
                 id: "safegram_ghost",
                 content: .text(title: active ? "👻" : "👁", isBold: active),
                 action: { [weak self] _ in
                     guard let self, let parentController = self.parentController else { return }
-                    let nowActive = !SafegramConfig.shared.isGhostModeActive
-                    SafegramConfig.shared.isGhostModeActive = nowActive
-                    let lang = parentController.presentationData.strings.baseLanguageCode
-                    let msg = nowActive
-                        ? SafegramConfig.tr(uz: "👻 Sharpa rejimi yoqildi", ru: "👻 Режим невидимки включён", en: "👻 Ghost Mode enabled", lang: lang)
-                        : SafegramConfig.tr(uz: "👁 Sharpa rejimi o'chirildi", ru: "👁 Режим невидимки выключен", en: "👁 Ghost Mode disabled", lang: lang)
-                    parentController.present(UndoOverlayController(presentationData: parentController.presentationData, content: .info(title: nil, text: msg, timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), in: .current)
-                    parentController.requestLayout(transition: .immediate)
+                    safegramToggleGhostMode(parentController: parentController)
                 }
             ))
         }

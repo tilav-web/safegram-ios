@@ -131,22 +131,8 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
-    if SafegramConfig.shared.isHideVoiceRead {
+    guard let filteredMessageIds = safegramConsumeMessageIdsToSynchronize(transaction: transaction, messageIds: operation.messageIds) else {
         return .complete()
-    }
-    let filteredMessageIds: [MessageId]
-    if SafegramConfig.shared.isSaveViewOnceEnabled {
-        filteredMessageIds = operation.messageIds.filter { msgId in
-            guard let msg = transaction.getMessage(msgId) else {
-                return true
-            }
-            return !msg.containsSecretMedia
-        }
-        if filteredMessageIds.isEmpty {
-            return .complete()
-        }
-    } else {
-        filteredMessageIds = operation.messageIds
     }
     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
         return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: filteredMessageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
