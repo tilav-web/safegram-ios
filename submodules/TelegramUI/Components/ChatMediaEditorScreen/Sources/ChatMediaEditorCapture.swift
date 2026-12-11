@@ -183,7 +183,7 @@ public final class ChatMediaEditorCaptureSession {
         switch captured.content {
         case let .image(path, dimensions):
             let stickers = editedValues.flatMap { chatMediaSendCollectStickers(entities: $0.entities) } ?? []
-            return ChatMediaSendItem(uniqueId: uniqueId, source: .imageFile(path: path, dimensions: dimensions), values: editedValues, thumbnail: editedThumbnail ?? captured.thumbnail, stickers: stickers, options: options(editedValues))
+            return safegramSmartBlurApplyRedaction(ChatMediaSendItem(uniqueId: uniqueId, source: .imageFile(path: path, dimensions: dimensions), values: editedValues, thumbnail: editedThumbnail ?? captured.thumbnail, stickers: stickers, options: options(editedValues)), store: self.store)
         case let .video(path, dimensions, duration, mirror):
             var values = editedValues
             if values == nil && mirror {

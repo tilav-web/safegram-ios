@@ -229,5 +229,5 @@ public func mediaPickerChatMediaSendItems(selection: MediaPickerChatMediaSendSel
             break
         }
     }
-    return items
+    return safegramSmartBlurApplyRedactions(items, store: store)
 }

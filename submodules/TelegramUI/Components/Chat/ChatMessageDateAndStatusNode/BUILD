@@ -28,6 +28,7 @@ swift_library(
         "//submodules/TelegramUI/Components/AnimationCache",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer",
         "//submodules/TelegramUI/Components/StaticGlassBackground",
+        "//submodules/SafegramCore:SafegramCore",
     ],
     visibility = [
         "//visibility:public",

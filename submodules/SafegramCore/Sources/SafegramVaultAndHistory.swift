@@ -455,21 +455,53 @@ public final class SafegramHiddenChatsManager {
     }
 }
 
+/// A message kept by Anti-Delete, as recorded for one account.
+public struct SafegramPreservedMessageRef: Equatable, Hashable {
+    public let peerId: Int64
+    public let messageId: Int32
+
+    public init(peerId: Int64, messageId: Int32) {
+        self.peerId = peerId
+        self.messageId = messageId
+    }
+}
+
+/// Local bookkeeping of Anti-Delete and Edit History. Nothing here leaves the device.
+///
+/// Keys carry the account (`a<accountPeerId>_<peerId>_<messageId>`): a private chat's message ids are per account, so
+/// two accounts on one device can have the same peer/message pair. Builds before 2026-12-11 wrote keys without the
+/// account (`<peerId>_<messageId>`); those are still read (a preserved marker or an edit history under a legacy key
+/// keeps showing) but never written.
 public final class SafegramHistoryManager {
     public static let shared = SafegramHistoryManager()
 
+    /// Preserved-after-delete keys, oldest first. Older builds wrote the same key from a `Set` (no order); such a list
+    /// is read as it is.
     private static let deletedKeysDefaultsKey = "safegram_history_deleted_keys"
+    /// Messages the user deleted on this device: key -> expiry (seconds since 1970).
+    private static let userDeletedDefaultsKey = "safegram_history_user_deleted_v2"
     private static let editHistoryDefaultsKey = "safegram_history_edits_json"
-    private static let maxRevisionsPerMessage = 15
-    private static let maxStoredMessages = 1000
+    /// Edit history keys, least recently edited first (the eviction order).
+    private static let editHistoryOrderDefaultsKey = "safegram_history_edits_order"
+
+    static let maxRevisionsPerMessage = 15
+    static let maxPreservedDeletedMessages = 5000
+    static let maxEditedMessages = 2000
+    static let maxUserDeletedEntries = 5000
+    /// How long a deletion made by the user on this device is remembered: long enough for the server's echo of the
+    /// deletion to arrive (also after a restart), short enough that a message id is never kept as "user deleted".
+    static let userDeletedTtl: TimeInterval = 10.0 * 60.0
 
     private let defaults: UserDefaults
+    private let currentTime: () -> TimeInterval
     private let lock = NSLock()
+    private var deletedKeyOrder: [String] = []
     private var deletedKeys: Set<String> = []
-    private var userDeletedKeys: Set<String> = []
+    private var userDeletedExpiry: [String: TimeInterval] = [:]
     private var editHistoryMap: [String: [SafegramEditedVersion]] = [:]
+    private var editKeyOrder: [String] = []
 
-    public init(defaults: UserDefaults? = nil) {
+    public init(defaults: UserDefaults? = nil, currentTime: (() -> TimeInterval)? = nil) {
         if let defaults = defaults {
             self.defaults = defaults
         } else if let group = UserDefaults(suiteName: SafegramConfig.appGroupSuiteName) {
@@ -477,81 +509,271 @@ public final class SafegramHistoryManager {
         } else {
             self.defaults = .standard
         }
+        self.currentTime = currentTime ?? { Date().timeIntervalSince1970 }
         loadPersisted()
     }
 
     private func loadPersisted() {
         if let arr = defaults.stringArray(forKey: Self.deletedKeysDefaultsKey) {
-            deletedKeys = Set(arr)
+            var seen = Set<String>()
+            var ordered: [String] = []
+            for key in arr where !seen.contains(key) {
+                seen.insert(key)
+                ordered.append(key)
+            }
+            if ordered.count > Self.maxPreservedDeletedMessages {
+                ordered = Array(ordered.suffix(Self.maxPreservedDeletedMessages))
+                seen = Set(ordered)
+            }
+            deletedKeyOrder = ordered
+            deletedKeys = seen
+        }
+        if let stored = defaults.dictionary(forKey: Self.userDeletedDefaultsKey) {
+            let now = currentTime()
+            for (key, value) in stored {
+                if let number = value as? NSNumber, number.doubleValue > now {
+                    userDeletedExpiry[key] = number.doubleValue
+                }
+            }
         }
         if let data = defaults.data(forKey: Self.editHistoryDefaultsKey),
            let decoded = try? JSONDecoder().decode([String: [SafegramEditedVersion]].self, from: data) {
             editHistoryMap = decoded
         }
+        // The stored order lists only keys that have a history; keys without a place (written by older builds, which
+        // kept no order) go first, oldest revision first.
+        var order: [String] = []
+        var ordered = Set<String>()
+        for key in defaults.stringArray(forKey: Self.editHistoryOrderDefaultsKey) ?? [] where editHistoryMap[key] != nil && !ordered.contains(key) {
+            ordered.insert(key)
+            order.append(key)
+        }
+        let unordered = editHistoryMap.keys.filter { !ordered.contains($0) }.sorted { lhs, rhs in
+            let lhsTime = editHistoryMap[lhs]?.last?.editedAtUnix ?? 0
+            let rhsTime = editHistoryMap[rhs]?.last?.editedAtUnix ?? 0
+            if lhsTime != rhsTime {
+                return lhsTime < rhsTime
+            }
+            return lhs < rhs
+        }
+        editKeyOrder = unordered + order
+        if editKeyOrder.count > Self.maxEditedMessages {
+            let overflow = editKeyOrder.count - Self.maxEditedMessages
+            for key in editKeyOrder.prefix(overflow) {
+                editHistoryMap[key] = nil
+            }
+            editKeyOrder.removeFirst(overflow)
+        }
     }
 
-    private static func key(peerId: Int64, messageId: Int32) -> String {
+    static func legacyKey(peerId: Int64, messageId: Int32) -> String {
         return "\(peerId)_\(messageId)"
     }
 
-    public func markUserDeleted(peerId: Int64, messageId: Int32) {
-        lock.lock()
-        userDeletedKeys.insert(Self.key(peerId: peerId, messageId: messageId))
-        lock.unlock()
-    }
-
-    public func isUserDeleted(peerId: Int64, messageId: Int32) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return userDeletedKeys.contains(Self.key(peerId: peerId, messageId: messageId))
-    }
-
-    public func removeUserDeleted(peerId: Int64, messageId: Int32) {
-        lock.lock()
-        userDeletedKeys.remove(Self.key(peerId: peerId, messageId: messageId))
-        lock.unlock()
-    }
-
-    public func markMessageDeletedLocally(peerId: Int64, messageId: Int32) {
-        guard SafegramConfig.shared.isAntiDeleteEnabled else { return }
-        lock.lock()
-        deletedKeys.insert(Self.key(peerId: peerId, messageId: messageId))
-        if deletedKeys.count > Self.maxStoredMessages {
-            deletedKeys = Set(deletedKeys.prefix(Self.maxStoredMessages))
+    static func key(accountId: Int64?, peerId: Int64, messageId: Int32) -> String {
+        guard let accountId = accountId else {
+            return legacyKey(peerId: peerId, messageId: messageId)
         }
-        let snapshot = Array(deletedKeys)
-        lock.unlock()
-        defaults.set(snapshot, forKey: Self.deletedKeysDefaultsKey)
+        return "a\(accountId)_\(peerId)_\(messageId)"
     }
 
-    public func isMessagePreservedAfterDelete(peerId: Int64, messageId: Int32) -> Bool {
+    private static func accountKeyPrefix(_ accountId: Int64) -> String {
+        return "a\(accountId)_"
+    }
+
+    // MARK: - Deletions made by the user on this device
+
+    private func pruneExpiredUserDeletedLocked(now: TimeInterval) -> Bool {
+        let before = userDeletedExpiry.count
+        userDeletedExpiry = userDeletedExpiry.filter { $0.value > now }
+        return userDeletedExpiry.count != before
+    }
+
+    private func persistUserDeletedLocked() {
+        defaults.set(userDeletedExpiry.mapValues { NSNumber(value: $0) }, forKey: Self.userDeletedDefaultsKey)
+    }
+
+    public func markUserDeleted(accountId: Int64? = nil, peerId: Int64, messageId: Int32) {
+        let now = currentTime()
         lock.lock()
         defer { lock.unlock() }
-        return deletedKeys.contains(Self.key(peerId: peerId, messageId: messageId))
-    }
-
-    public func recordOriginalBeforeEdit(peerId: Int64, messageId: Int32, previousText: String, timestamp: Int32) {
-        guard SafegramConfig.shared.isEditHistoryEnabled, !previousText.isEmpty else { return }
-        let k = Self.key(peerId: peerId, messageId: messageId)
-        lock.lock()
-        var list = editHistoryMap[k] ?? []
-        if list.last?.text != previousText {
-            list.append(SafegramEditedVersion(text: previousText, editedAtUnix: timestamp))
-            if list.count > Self.maxRevisionsPerMessage {
-                list = Array(list.suffix(Self.maxRevisionsPerMessage))
+        _ = pruneExpiredUserDeletedLocked(now: now)
+        userDeletedExpiry[Self.key(accountId: accountId, peerId: peerId, messageId: messageId)] = now + Self.userDeletedTtl
+        if userDeletedExpiry.count > Self.maxUserDeletedEntries {
+            let overflow = userDeletedExpiry.count - Self.maxUserDeletedEntries
+            for (key, _) in userDeletedExpiry.sorted(by: { $0.value < $1.value }).prefix(overflow) {
+                userDeletedExpiry[key] = nil
             }
-            editHistoryMap[k] = list
         }
-        let snapshot = editHistoryMap
-        lock.unlock()
-        if let encoded = try? JSONEncoder().encode(snapshot) {
+        persistUserDeletedLocked()
+    }
+
+    public func isUserDeleted(accountId: Int64? = nil, peerId: Int64, messageId: Int32) -> Bool {
+        let now = currentTime()
+        lock.lock()
+        defer { lock.unlock() }
+        guard let expiry = userDeletedExpiry[Self.key(accountId: accountId, peerId: peerId, messageId: messageId)] else {
+            return false
+        }
+        return expiry > now
+    }
+
+    public func removeUserDeleted(accountId: Int64? = nil, peerId: Int64, messageId: Int32) {
+        let now = currentTime()
+        lock.lock()
+        defer { lock.unlock() }
+        let removed = userDeletedExpiry.removeValue(forKey: Self.key(accountId: accountId, peerId: peerId, messageId: messageId)) != nil
+        let pruned = pruneExpiredUserDeletedLocked(now: now)
+        if removed || pruned {
+            persistUserDeletedLocked()
+        }
+    }
+
+    // MARK: - Anti-Delete markers
+
+    public func markMessageDeletedLocally(accountId: Int64? = nil, peerId: Int64, messageId: Int32) {
+        guard SafegramConfig.shared.isAntiDeleteEnabled else { return }
+        let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
+        lock.lock()
+        defer { lock.unlock() }
+        if deletedKeys.contains(key) {
+            return
+        }
+        deletedKeys.insert(key)
+        deletedKeyOrder.append(key)
+        if deletedKeyOrder.count > Self.maxPreservedDeletedMessages {
+            let overflow = deletedKeyOrder.count - Self.maxPreservedDeletedMessages
+            for evicted in deletedKeyOrder.prefix(overflow) {
+                deletedKeys.remove(evicted)
+            }
+            deletedKeyOrder.removeFirst(overflow)
+        }
+        defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+    }
+
+    /// Whether the message was deleted by someone else and kept by Anti-Delete (also under a legacy key without the
+    /// account). Cheap: called for every message bubble's time label.
+    public func isMessagePreservedAfterDelete(accountId: Int64? = nil, peerId: Int64, messageId: Int32) -> Bool {
+        let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
+        lock.lock()
+        defer { lock.unlock() }
+        if deletedKeys.isEmpty {
+            return false
+        }
+        if deletedKeys.contains(key) {
+            return true
+        }
+        return accountId != nil && deletedKeys.contains(Self.legacyKey(peerId: peerId, messageId: messageId))
+    }
+
+    /// The number of kept messages recorded (all accounts, legacy keys included).
+    public var preservedDeletedCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return deletedKeyOrder.count
+    }
+
+    /// The kept messages recorded for one account. Legacy keys (no account) are not listed: they cannot be attributed
+    /// to an account safely.
+    public func preservedDeletedMessages(accountId: Int64) -> [SafegramPreservedMessageRef] {
+        let prefix = Self.accountKeyPrefix(accountId)
+        lock.lock()
+        defer { lock.unlock() }
+        var result: [SafegramPreservedMessageRef] = []
+        for key in deletedKeyOrder where key.hasPrefix(prefix) {
+            let parts = key.dropFirst(prefix.count).split(separator: "_")
+            if parts.count == 2, let peerId = Int64(parts[0]), let messageId = Int32(parts[1]) {
+                result.append(SafegramPreservedMessageRef(peerId: peerId, messageId: messageId))
+            }
+        }
+        return result
+    }
+
+    /// Forgets the given kept messages of one account (their markers go away; the messages stay unless deleted
+    /// separately).
+    public func removePreservedDeletedMarkers(accountId: Int64, messages: [SafegramPreservedMessageRef]) {
+        if messages.isEmpty {
+            return
+        }
+        let keys = Set(messages.map { Self.key(accountId: accountId, peerId: $0.peerId, messageId: $0.messageId) })
+        lock.lock()
+        defer { lock.unlock() }
+        deletedKeyOrder.removeAll { keys.contains($0) }
+        deletedKeys.subtract(keys)
+        defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+    }
+
+    /// Forgets every kept message (all accounts, legacy keys included). The messages themselves stay in the chats,
+    /// without the marker.
+    public func clearPreservedDeletedMarkers() {
+        lock.lock()
+        defer { lock.unlock() }
+        deletedKeyOrder.removeAll()
+        deletedKeys.removeAll()
+        defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+    }
+
+    // MARK: - Edit history
+
+    private func persistEditHistoryLocked() {
+        if let encoded = try? JSONEncoder().encode(editHistoryMap) {
             defaults.set(encoded, forKey: Self.editHistoryDefaultsKey)
         }
+        defaults.set(editKeyOrder, forKey: Self.editHistoryOrderDefaultsKey)
     }
 
-    public func getEditHistory(peerId: Int64, messageId: Int32) -> [SafegramEditedVersion] {
+    public func recordOriginalBeforeEdit(accountId: Int64? = nil, peerId: Int64, messageId: Int32, previousText: String, timestamp: Int32) {
+        guard SafegramConfig.shared.isEditHistoryEnabled, !previousText.isEmpty else { return }
+        let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
         lock.lock()
         defer { lock.unlock() }
-        return editHistoryMap[Self.key(peerId: peerId, messageId: messageId)] ?? []
+        var list = editHistoryMap[key] ?? []
+        if list.last?.text == previousText {
+            return
+        }
+        list.append(SafegramEditedVersion(text: previousText, editedAtUnix: timestamp))
+        if list.count > Self.maxRevisionsPerMessage {
+            list = Array(list.suffix(Self.maxRevisionsPerMessage))
+        }
+        editHistoryMap[key] = list
+        if let index = editKeyOrder.firstIndex(of: key) {
+            editKeyOrder.remove(at: index)
+        }
+        editKeyOrder.append(key)
+        if editKeyOrder.count > Self.maxEditedMessages {
+            let overflow = editKeyOrder.count - Self.maxEditedMessages
+            for evicted in editKeyOrder.prefix(overflow) {
+                editHistoryMap[evicted] = nil
+            }
+            editKeyOrder.removeFirst(overflow)
+        }
+        persistEditHistoryLocked()
+    }
+
+    /// The message's earlier texts, oldest first: a history kept under a legacy key (no account) comes before the
+    /// account's own.
+    public func getEditHistory(accountId: Int64? = nil, peerId: Int64, messageId: Int32) -> [SafegramEditedVersion] {
+        let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
+        lock.lock()
+        defer { lock.unlock() }
+        let current = editHistoryMap[key] ?? []
+        guard accountId != nil, let legacy = editHistoryMap[Self.legacyKey(peerId: peerId, messageId: messageId)], !legacy.isEmpty else {
+            return current
+        }
+        var merged = legacy
+        for version in current where merged.last != version {
+            merged.append(version)
+        }
+        if merged.count > Self.maxRevisionsPerMessage {
+            merged = Array(merged.suffix(Self.maxRevisionsPerMessage))
+        }
+        return merged
+    }
+
+    /// The number of messages with an edit history (all accounts).
+    public var editedMessagesCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return editHistoryMap.count
     }
 }

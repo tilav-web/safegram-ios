@@ -234,6 +234,9 @@ func infoItems(
         if SafegramConfig.shared.isShowChatId {
             items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9950, rawIdText: "\(user.id.id._internalGetInt64Value())", profileImageRepresentations: user.profileImageRepresentations, interaction: interaction))
         }
+        if let safegramStoriesItem = safegramServiceStoriesInfoItem(id: 9952, peerId: user.id, context: context) {
+            items[currentPeerInfoSection]!.append(safegramStoriesItem)
+        }
         if let cachedData = data.cachedData as? CachedUserData {
             if let birthday = cachedData.birthday {
                 let isBirthdayToday = hasBirthdayToday(birthday: birthday)

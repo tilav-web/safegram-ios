@@ -764,6 +764,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             }
         }
         
+        state = safegramGhostModeTitleState(state, titleContent: self.titleContent)
         if self.activityNode.transitionToState(state, animation: enableAnimation ? .slide : .none) {
             if !self.manualLayout, let size = self.validLayout {
                 let _ = self.updateLayout(availableSize: size, transition: enableAnimation ? .animated(duration: 0.3, curve: .spring) : .immediate)

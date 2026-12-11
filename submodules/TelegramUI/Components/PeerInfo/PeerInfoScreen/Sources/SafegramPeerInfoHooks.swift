@@ -1,6 +1,9 @@
 import Foundation
 import UIKit
 import TelegramCore
+import AccountContext
+import SafegramCore
+import SafegramUI
 
 // Safegram logic called from PeerInfoProfileItems.swift (`infoItems`). Moved out of the upstream file verbatim
 // (see ios/SAFEGRAM_HOOKS.md).
@@ -26,6 +29,21 @@ func safegramPeerIdInfoItem(id: AnyHashable, rawIdText: String, profileImageRepr
         contextAction: nil,
         requestLayout: { animated in
             interaction.requestLayout(animated)
+        }
+    )
+}
+
+/// The "Stories" row of the Safegram service chat's (888000) profile: its stories of the last 30 days
+/// (`presentSafegramStoryHistory`). Nil for every other user.
+func safegramServiceStoriesInfoItem(id: AnyHashable, peerId: EnginePeer.Id, context: AccountContext) -> PeerInfoScreenDisclosureItem? {
+    guard peerId == safegramServicePeerId else {
+        return nil
+    }
+    return PeerInfoScreenDisclosureItem(
+        id: id,
+        text: SafegramConfig.tr(uz: "Hikoyalar", ru: "Истории", en: "Stories"),
+        action: {
+            presentSafegramStoryHistory(context: context)
         }
     )
 }

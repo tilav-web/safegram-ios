@@ -121,6 +121,7 @@ swift_library(
         "//submodules/Utils/LokiRng",
         "//submodules/TelegramUI/Components/PeerNameTextComponent",
         "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/SafegramUI:SafegramUI",
     ],
     visibility = [
         "//visibility:public",

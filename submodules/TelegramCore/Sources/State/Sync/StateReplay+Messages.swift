@@ -394,6 +394,7 @@ extension ReplayContext {
         transaction.updateMessage(id, update: { previousMessage in
             if SafegramConfig.shared.isEditHistoryEnabled && previousMessage.text != message.text {
                 SafegramHistoryManager.shared.recordOriginalBeforeEdit(
+                    accountId: accountPeerId.toInt64(),
                     peerId: id.peerId.toInt64(),
                     messageId: id.id,
                     previousText: previousMessage.text,

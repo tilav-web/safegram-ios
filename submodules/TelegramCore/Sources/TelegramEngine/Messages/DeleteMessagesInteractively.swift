@@ -39,7 +39,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
         }
 
         for messageId in messageIds {
-            SafegramHistoryManager.shared.markUserDeleted(peerId: messageId.peerId.toInt64(), messageId: messageId.id)
+            SafegramHistoryManager.shared.markUserDeleted(accountId: account.peerId.toInt64(), peerId: messageId.peerId.toInt64(), messageId: messageId.id)
         }
         deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true)
         return ephemeralRequests

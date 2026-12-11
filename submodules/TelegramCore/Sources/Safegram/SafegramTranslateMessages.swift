@@ -9,14 +9,18 @@ import SafegramCore
 // Called from TranslateUI's `translateMessageIds` for non-Premium accounts (see ios/SAFEGRAM_HOOKS.md).
 
 public extension TelegramEngine.Messages {
-    /// Translates the messages' texts, polls and voice transcriptions into `toLang` with `SafegramTranslator`, which
-    /// detects each request's source language (a chat can mix languages); `fromLang` is the source language of the
-    /// on-device fallback. When it
-    /// is rate limited or offline, falls back to the on-device translation service
-    /// (`engineExperimentalInternalTranslationService`, iOS 18+) if `localFallbackAvailable` gives true for the pair;
-    /// otherwise fails. Rich messages (`RichTextMessageAttribute`) are left untranslated.
-    func safegramTranslateMessages(messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, localFallbackAvailable: Signal<Bool, NoError>) -> Signal<Never, TranslationError> {
-        return _internal_safegramTranslateMessages(account: self.account, messageIds: messageIds, fromLang: fromLang, toLang: toLang, localFallbackAvailable: localFallbackAvailable)
+    /// Translates the messages' texts, polls and voice transcriptions into `toLang`; `fromLang` is the source language
+    /// of the on-device translation service (`engineExperimentalInternalTranslationService`, iOS 18+).
+    /// - When `localInstalled` gives true (the pair's models are already on the device), the on-device service is
+    ///   used first: no network. If it fails, the online path below is taken (unless `onDeviceOnly`).
+    /// - Otherwise `SafegramTranslator` (it detects each request's source language; a chat can mix languages). When it
+    ///   is rate limited or offline, the on-device service is tried if `localFallbackAvailable` gives true for the
+    ///   pair; otherwise fails (`.limitExceeded` for a rate limit).
+    /// - With `onDeviceOnly`, `SafegramTranslator` is never called: the on-device service if `localFallbackAvailable`
+    ///   gives true, else `.invalidLanguage`.
+    /// Rich messages (`RichTextMessageAttribute`) are left untranslated.
+    func safegramTranslateMessages(messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, localInstalled: Signal<Bool, NoError>, localFallbackAvailable: Signal<Bool, NoError>, onDeviceOnly: Bool) -> Signal<Never, TranslationError> {
+        return _internal_safegramTranslateMessages(account: self.account, messageIds: messageIds, fromLang: fromLang, toLang: toLang, localInstalled: localInstalled, localFallbackAvailable: localFallbackAvailable, onDeviceOnly: onDeviceOnly)
     }
 }
 
@@ -33,7 +37,7 @@ private struct SafegramMessageTranslationJob {
     let range: Range<Int>
 }
 
-private func _internal_safegramTranslateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, localFallbackAvailable: Signal<Bool, NoError>) -> Signal<Never, TranslationError> {
+private func _internal_safegramTranslateMessages(account: Account, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String, localInstalled: Signal<Bool, NoError>, localFallbackAvailable: Signal<Bool, NoError>, onDeviceOnly: Bool) -> Signal<Never, TranslationError> {
     return account.postbox.transaction { transaction -> ([SafegramMessageTranslationJob], [String]) in
         var jobs: [SafegramMessageTranslationJob] = []
         var texts: [String] = []
@@ -71,7 +75,7 @@ private func _internal_safegramTranslateMessages(account: Account, messageIds: [
         if jobs.isEmpty {
             return .complete()
         }
-        return safegramTranslateTexts(texts, fromLang: fromLang, toLang: toLang, localFallbackAvailable: localFallbackAvailable)
+        return safegramTranslateTexts(texts, fromLang: fromLang, toLang: toLang, localInstalled: localInstalled, localFallbackAvailable: localFallbackAvailable, onDeviceOnly: onDeviceOnly)
         |> mapToSignal { translated -> Signal<Never, TranslationError> in
             return account.postbox.transaction { transaction -> Void in
                 safegramStoreTranslations(transaction: transaction, jobs: jobs, translated: translated, toLang: toLang)
@@ -82,7 +86,30 @@ private func _internal_safegramTranslateMessages(account: Account, messageIds: [
     }
 }
 
-private func safegramTranslateTexts(_ texts: [String], fromLang: String?, toLang: String, localFallbackAvailable: Signal<Bool, NoError>) -> Signal<[String], TranslationError> {
+private func safegramTranslateTexts(_ texts: [String], fromLang: String?, toLang: String, localInstalled: Signal<Bool, NoError>, localFallbackAvailable: Signal<Bool, NoError>, onDeviceOnly: Bool) -> Signal<[String], TranslationError> {
+    if onDeviceOnly {
+        return safegramLocalTranslateTexts(texts, fromLang: fromLang, toLang: toLang, localFallbackAvailable: localFallbackAvailable, failure: .invalidLanguage)
+    }
+    let online = safegramRemoteTranslateTexts(texts, fromLang: fromLang, toLang: toLang, localFallbackAvailable: localFallbackAvailable)
+    guard engineExperimentalInternalTranslationService != nil, let fromLang = fromLang, !fromLang.isEmpty else {
+        return online
+    }
+    return localInstalled
+    |> take(1)
+    |> castError(TranslationError.self)
+    |> mapToSignal { isInstalled -> Signal<[String], TranslationError> in
+        if !isInstalled {
+            return online
+        }
+        return safegramLocalTranslateTexts(texts, fromLang: fromLang, toLang: toLang, localFallbackAvailable: .single(true), failure: .generic)
+        |> `catch` { _ -> Signal<[String], TranslationError> in
+            return online
+        }
+    }
+}
+
+/// `SafegramTranslator`, with the on-device service as the fallback when it is rate limited or offline.
+private func safegramRemoteTranslateTexts(_ texts: [String], fromLang: String?, toLang: String, localFallbackAvailable: Signal<Bool, NoError>) -> Signal<[String], TranslationError> {
     let remote = Signal<[String], SafegramTranslatorError> { subscriber in
         SafegramTranslator.shared.translateBatch(texts, from: nil, to: toLang, completion: { result in
             switch result {

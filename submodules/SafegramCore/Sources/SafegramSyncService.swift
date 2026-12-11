@@ -829,3 +829,54 @@ public final class SafegramSyncService {
         }
     }
 }
+
+// MARK: - Service chat (888000) stories: ring state and history
+
+extension SafegramSyncService {
+    /// Parses a server timestamp (`Date.toISOString()`, with milliseconds) or a plain ISO 8601 one.
+    public static func parseServerDate(_ value: String?) -> Date? {
+        guard let value = value, !value.isEmpty else {
+            return nil
+        }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) {
+            return date
+        }
+        return ISO8601DateFormatter().date(from: value)
+    }
+
+    /// The cached active stories without the ones that expired since the last sync (the cache survives restarts).
+    public func getUnexpiredActiveStories(now: Date = Date()) -> [SafegramStoryItem] {
+        return getActiveStories().filter { story in
+            guard let expiresAt = SafegramSyncService.parseServerDate(story.expiresAt) else {
+                return true
+            }
+            return expiresAt > now
+        }
+    }
+
+    /// Index of the first story not viewed yet (0 when all were viewed), as Android's `getFirstUnreadIndex`.
+    public func firstUnseenStoryIndex(in stories: [SafegramStoryItem]) -> Int {
+        return stories.firstIndex(where: { !SafegramConfig.shared.isStoryViewed(id: $0.id) }) ?? 0
+    }
+
+    /// `GET /api/safegram/stories/history`: the service chat's stories of the last 30 days, newest first, expired
+    /// ones included. `completion` gets nil on failure; it is called on an arbitrary queue.
+    public func fetchStoryHistory(offset: Int, limit: Int, completion: @escaping ([SafegramStoryItem]?) -> Void) {
+        guard let url = URL(string: "\(baseUrl)/api/safegram/stories/history?offset=\(max(0, offset))&limit=\(max(1, limit))") else {
+            completion(nil)
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        performRequest(request, retryable: true) { data in
+            guard let data = data, let stories = try? JSONDecoder().decode([SafegramStoryItem].self, from: data) else {
+                completion(nil)
+                return
+            }
+            completion(stories)
+        }
+    }
+}

@@ -317,6 +317,17 @@ public final class SafegramTranslator {
         task.resume()
     }
 
+    /// Seconds left in the current rate-limit backoff window (0 when requests are allowed). Must not be called on the
+    /// translator's own queue (completions run on the main queue, so calling it from them is fine).
+    public func rateLimitRemainingSeconds() -> TimeInterval {
+        return self.queue.sync {
+            guard let backoffUntil = self.backoffUntil else {
+                return 0
+            }
+            return max(0, backoffUntil.timeIntervalSinceNow)
+        }
+    }
+
     // MARK: - Backoff (on `queue`)
 
     private func backoffErrorIfActive() -> SafegramTranslatorError? {

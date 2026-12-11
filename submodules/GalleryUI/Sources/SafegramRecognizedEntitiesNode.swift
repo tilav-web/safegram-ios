@@ -237,6 +237,12 @@ func safegramTranslateRecognizedText(_ text: String, presentationData: Presentat
     let targetLanguage = lang.isEmpty ? "uz" : lang
     let alertTheme = AlertControllerTheme(presentationData: presentationData)
 
+    // "On-device translation only": the text never goes to Safegram's online translator.
+    if SafegramConfig.shared.isOnDeviceTranslationOnly {
+        fallback()
+        return
+    }
+
     let progressController = OverlayStatusController(theme: presentationData.theme, type: .loading(cancelled: nil))
     present(progressController, nil)
 

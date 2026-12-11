@@ -156,6 +156,10 @@ func inputPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceState
         }
     }
     
+    if let safegramPanel = safegramServiceChatInputPanel(chatPresentationInterfaceState, context: context, currentPanel: currentPanel, currentSecondaryPanel: currentSecondaryPanel, chatControllerInteraction: chatControllerInteraction, interfaceInteraction: interfaceInteraction) {
+        return (safegramPanel, nil) // Safegram: the 888000 service chat is read-only
+    }
+
     if chatPresentationInterfaceState.isPremiumRequiredForMessaging {
         if let currentPanel = (currentPanel as? ChatPremiumRequiredInputPanelNode) ?? (currentSecondaryPanel as? ChatPremiumRequiredInputPanelNode) {
             currentPanel.chatControllerInteraction = chatControllerInteraction

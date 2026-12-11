@@ -279,7 +279,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
             self.thumbnailReporter = ChatMediaEditorEditedThumbnailReporter.make(isGallery: controller.isGallery, adapter: controller.captions)
 
             let restore = self.pageModel.restore()
-            let components = ChatMediaEditorItemComponents(context: controller.context, item: restore.item, values: restore.values)
+            let components = ChatMediaEditorItemComponents(context: controller.context, item: safegramSmartBlurEditorItem(restore.item, store: controller.store), values: restore.values)
             controller.store.noteQualityPresetBaseline(components.qualityPresetBaseline, for: restore.item.uniqueId)
             self.subject = components.subject
             self.canvasSize = components.canvasSize
@@ -643,6 +643,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
             self.updateCameraButtonLayout(layout: layout, safeInsets: safeInsets, toolbarFrame: editorLayout.toolbarFrame, keyboardHeight: keyboardHeight, transition: transition)
             self.updateScrubber(layout: layout, safeInsets: safeInsets, transition: ComponentTransition(transition))
             self.updateMuteButton(layout: layout, safeInsets: safeInsets, transition: transition)
+            self.safegramUpdateSmartBlurButton(layout: layout, safeInsets: safeInsets, transition: transition)
             self.updateCoverLayout(layout: layout, safeInsets: safeInsets, transition: transition)
             self.updateLivePhotoLayout(layout: layout, safeInsets: safeInsets, transition: transition)
             self.updateCropLayout(layout: layout, transition: transition)

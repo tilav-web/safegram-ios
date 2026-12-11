@@ -27,14 +27,37 @@ public func safegramTranslationAllowed(isPremium: Bool) -> Bool {
 }
 
 /// `translateMessageIds` for an account that `safegramUsesFreeTranslation`: stores the translations as Telegram's
-/// own (`TranslationMessageAttribute`). A failure is dropped, as upstream drops a failed `translateMessages`.
+/// own (`TranslationMessageAttribute`). Apple's on-device translation is used first when the pair's models are already
+/// installed (no network), and only it with "On-device translation only" (`SafegramConfig.isOnDeviceTranslationOnly`).
+/// A failure is dropped, as upstream drops a failed `translateMessages`, except that a rate limit or an on-device pair
+/// that is missing posts `.safegramTranslationNotice`, which the open chat shows once (TelegramUI's
+/// `safegramInstallTranslationNoticeObserver`).
 func safegramTranslateMessageIds(context: AccountContext, messageIds: [EngineMessage.Id], fromLang: String?, toLang: String) -> Signal<Never, NoError> {
     if messageIds.isEmpty {
         return .complete()
     }
-    return context.engine.messages.safegramTranslateMessages(messageIds: messageIds, fromLang: fromLang, toLang: toLang, localFallbackAvailable: safegramLocalTranslationAvailable(fromLang: fromLang, toLang: toLang))
-    |> `catch` { _ -> Signal<Never, NoError> in
+    let onDeviceOnly = SafegramConfig.shared.isOnDeviceTranslationOnly
+    return context.engine.messages.safegramTranslateMessages(messageIds: messageIds, fromLang: fromLang, toLang: toLang, localInstalled: safegramLocalTranslationInstalled(fromLang: fromLang, toLang: toLang), localFallbackAvailable: safegramLocalTranslationAvailable(fromLang: fromLang, toLang: toLang), onDeviceOnly: onDeviceOnly)
+    |> `catch` { error -> Signal<Never, NoError> in
+        if onDeviceOnly {
+            safegramPostTranslationNotice(reason: SafegramTranslationNotice.reasonOnDeviceUnavailable)
+        } else if case .limitExceeded = error {
+            safegramPostTranslationNotice(reason: SafegramTranslationNotice.reasonRateLimited)
+        }
         return .complete()
+    }
+}
+
+/// Posts `.safegramTranslationNotice` on the main queue; a rate limit carries the minutes left in the translator's
+/// backoff window (at least 1).
+private func safegramPostTranslationNotice(reason: String) {
+    DispatchQueue.main.async {
+        var userInfo: [AnyHashable: Any] = [SafegramTranslationNotice.reasonKey: reason]
+        if reason == SafegramTranslationNotice.reasonRateLimited {
+            let seconds = SafegramTranslator.shared.rateLimitRemainingSeconds()
+            userInfo[SafegramTranslationNotice.retryMinutesKey] = max(1, Int((seconds / 60.0).rounded(.up)))
+        }
+        NotificationCenter.default.post(name: .safegramTranslationNotice, object: nil, userInfo: userInfo)
     }
 }
 
@@ -60,9 +83,29 @@ public func safegramComposeAIMessage(context: AccountContext, text: ComposedRich
     }
 }
 
-/// One text through `SafegramTranslator` (the service detects the source language); when it is rate limited or
-/// offline, through the on-device translation (iOS 18+) if the pair is available there.
+/// One text: through Apple's on-device translation (iOS 18+) when the pair's models are installed, else through
+/// `SafegramTranslator` (the service detects the source language), which falls back to the on-device translation when
+/// it is rate limited or offline and the pair is available there. With "On-device translation only", on-device only.
 func safegramTranslateText(_ text: String, fromLang: String?, toLang: String) -> Signal<String, TelegramAIComposeMessageError> {
+    if SafegramConfig.shared.isOnDeviceTranslationOnly {
+        return safegramLocalTranslateText(text, fromLang: fromLang, toLang: toLang)
+    }
+    let online = safegramRemoteTranslateText(text, fromLang: fromLang, toLang: toLang)
+    return safegramLocalTranslationInstalled(fromLang: fromLang, toLang: toLang)
+    |> take(1)
+    |> castError(TelegramAIComposeMessageError.self)
+    |> mapToSignal { isInstalled -> Signal<String, TelegramAIComposeMessageError> in
+        if !isInstalled {
+            return online
+        }
+        return safegramLocalTranslateText(text, fromLang: fromLang, toLang: toLang)
+        |> `catch` { _ -> Signal<String, TelegramAIComposeMessageError> in
+            return online
+        }
+    }
+}
+
+private func safegramRemoteTranslateText(_ text: String, fromLang: String?, toLang: String) -> Signal<String, TelegramAIComposeMessageError> {
     let remote = Signal<String, SafegramTranslatorError> { subscriber in
         SafegramTranslator.shared.translate(text, from: nil, to: toLang, completion: { result in
             switch result {
@@ -109,9 +152,20 @@ private func safegramLocalTranslateText(_ text: String, fromLang: String?, toLan
     }
 }
 
-/// Whether Apple's on-device translation (iOS 18+) supports translating `fromLang` into `toLang`.
+/// Whether Apple's on-device translation (iOS 18+) supports translating `fromLang` into `toLang` (its models may still
+/// have to be downloaded).
 func safegramLocalTranslationAvailable(fromLang: String?, toLang: String) -> Signal<Bool, NoError> {
-    guard let fromLang = fromLang, !fromLang.isEmpty, fromLang != toLang else {
+    return safegramLocalTranslationStatus(fromLang: fromLang, toLang: toLang, requireInstalled: false)
+}
+
+/// Whether the models of Apple's on-device translation for `fromLang` into `toLang` are already on the device, so a
+/// translation needs no network at all.
+func safegramLocalTranslationInstalled(fromLang: String?, toLang: String) -> Signal<Bool, NoError> {
+    return safegramLocalTranslationStatus(fromLang: fromLang, toLang: toLang, requireInstalled: true)
+}
+
+private func safegramLocalTranslationStatus(fromLang: String?, toLang: String, requireInstalled: Bool) -> Signal<Bool, NoError> {
+    guard engineExperimentalInternalTranslationService != nil, let fromLang = fromLang, !fromLang.isEmpty, fromLang != toLang else {
         return .single(false)
     }
     if #available(iOS 18.0, macCatalyst 26.0, *) {
@@ -120,8 +174,10 @@ func safegramLocalTranslationAvailable(fromLang: String?, toLang: String) -> Sig
                 let availability = LanguageAvailability()
                 let status = await availability.status(from: Locale.Language(identifier: fromLang), to: Locale.Language(identifier: toLang))
                 switch status {
-                case .installed, .supported:
+                case .installed:
                     subscriber.putNext(true)
+                case .supported:
+                    subscriber.putNext(!requireInstalled)
                 default:
                     subscriber.putNext(false)
                 }

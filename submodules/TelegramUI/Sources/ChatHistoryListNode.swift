@@ -1302,7 +1302,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         
         self.messageMentionProcessingManager.process = { [weak self, weak context] messageIds in
             if let strongSelf = self {
-                if strongSelf.canReadHistoryValue {
+                if strongSelf.canReadHistoryValue && safegramAllowsMentionSeenSync() {
                     context?.account.viewTracker.updateMarkMentionsSeenForMessageIds(messageIds: Set(messageIds.map(\.messageId)))
                 } else {
                     strongSelf.messageIdsScheduledForMarkAsSeen.formUnion(messageIds.map(\.messageId))
@@ -2919,7 +2919,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     private func attemptReadingMentions() {
-        if self.canReadHistoryValue && !self.suspendReadingReactions && !self.messageIdsScheduledForMarkAsSeen.isEmpty {
+        if self.canReadHistoryValue && !self.suspendReadingReactions && safegramAllowsMentionSeenSync() && !self.messageIdsScheduledForMarkAsSeen.isEmpty {
             let messageIds = self.messageIdsScheduledForMarkAsSeen
             self.messageIdsScheduledForMarkAsSeen.removeAll()
             self.context.account.viewTracker.updateMarkMentionsSeenForMessageIds(messageIds: messageIds)

@@ -258,5 +258,5 @@ public func stringForMessageTimestampStatus(
         }
     }
     
-    return dateText
+    return safegramDeletedMessageMarkerDateText(context: context, message: message, dateText: dateText)
 }

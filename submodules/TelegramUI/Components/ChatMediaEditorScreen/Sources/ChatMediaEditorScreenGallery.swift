@@ -164,13 +164,13 @@ extension ChatMediaEditorScreen.Node {
         let values = self.pageModel.store.entry(for: uniqueId)?.values
         let lockedAspectRatio = self.cropLockedAspectRatio
         self.teardownCurrentItem()
-        self.applyItemComponents(ChatMediaEditorItemComponents(context: self.context, item: item, values: values), uniqueId: uniqueId)
+        self.applyItemComponents(ChatMediaEditorItemComponents(context: self.context, item: safegramSmartBlurEditorItem(item, store: self.pageModel.store), values: values), uniqueId: uniqueId)
         self.cropLockedAspectRatio = lockedAspectRatio
         self.installCurrentItem(values: values)
         self.requestLayout(transition: .immediate)
     }
 
-    private func applyItemComponents(_ components: ChatMediaEditorItemComponents, uniqueId: String) {
+    func applyItemComponents(_ components: ChatMediaEditorItemComponents, uniqueId: String) {
         self.pageModel.store.noteQualityPresetBaseline(components.qualityPresetBaseline, for: uniqueId)
         self.subject = components.subject
         self.canvasSize = components.canvasSize
@@ -192,7 +192,7 @@ extension ChatMediaEditorScreen.Node {
         }
     }
 
-    private func teardownCurrentItem() {
+    func teardownCurrentItem() {
         // A transcription still running belongs to the page that goes away; its pending object is not saved.
         self.subtitlesCoordinator?.cancel()
         self.gifConversionDisposable.set(nil)
@@ -268,7 +268,7 @@ extension ChatMediaEditorScreen.Node {
         self.composeThumbnailIfNeeded(uniqueId: previousItem.uniqueId, values: values, input: previousInput)
 
         self.teardownCurrentItem()
-        self.applyItemComponents(ChatMediaEditorItemComponents(context: self.context, item: restore.item, values: restore.values), uniqueId: restore.item.uniqueId)
+        self.applyItemComponents(ChatMediaEditorItemComponents(context: self.context, item: safegramSmartBlurEditorItem(restore.item, store: self.pageModel.store), values: restore.values), uniqueId: restore.item.uniqueId)
         self.cropLockedAspectRatio = restore.lockedAspectRatio
         self.installCurrentItem(values: restore.values)
 

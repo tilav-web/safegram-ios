@@ -6,6 +6,19 @@ public extension Notification.Name {
     static let safegramStoriesUpdated = Notification.Name("org.safegram.tilav.storiesUpdated")
     static let safegramServiceMessagesReceived = Notification.Name("org.safegram.tilav.serviceMessagesReceived")
     static let safegramThreatAlertTriggered = Notification.Name("org.safegram.tilav.threatAlertTriggered")
+    /// A chat translation could not be done (userInfo: `SafegramTranslationNotice.reasonKey`, and for a rate limit
+    /// `SafegramTranslationNotice.retryMinutesKey`). Posted on the main queue; the open chat shows it once.
+    static let safegramTranslationNotice = Notification.Name("org.safegram.tilav.translationNotice")
+}
+
+/// Keys and reasons of `Notification.Name.safegramTranslationNotice`.
+public enum SafegramTranslationNotice {
+    public static let reasonKey = "reason"
+    public static let retryMinutesKey = "retryMinutes"
+    /// The free translator is rate limited and no on-device translation was available.
+    public static let reasonRateLimited = "rateLimited"
+    /// "On-device translation only" is on and the language pair is not available on this device.
+    public static let reasonOnDeviceUnavailable = "onDeviceUnavailable"
 }
 
 public final class SafegramConfig {
@@ -270,5 +283,12 @@ public final class SafegramConfig {
         if code == "ru" { return ru }
         if code == "en" { return en }
         return uz
+    }
+
+    /// Translation only with Apple's on-device models: Safegram never sends text to the online translator (Google).
+    /// A language pair that is not available on the device is not translated.
+    public var isOnDeviceTranslationOnly: Bool {
+        get { defaults.bool(forKey: "onDeviceTranslationOnly") }
+        set { defaults.set(newValue, forKey: "onDeviceTranslationOnly"); notifyUpdated() }
     }
 }

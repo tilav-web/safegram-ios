@@ -44,6 +44,8 @@ swift_library(
         "//submodules/TelegramUI/Components/PlainButtonComponent",
         "//submodules/Components/BundleIconComponent",
         "//submodules/TelegramUI/Components/MediaEditorBottomControls",
+        "//submodules/SafegramCore:SafegramCore",
+        "//submodules/SafegramUI:SafegramUI",
     ],
     visibility = [
         "//visibility:public",

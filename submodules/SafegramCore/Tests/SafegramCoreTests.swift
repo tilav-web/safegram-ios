@@ -359,6 +359,47 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertFalse(hist.isUserDeleted(peerId: 1001, messageId: 77))
     }
 
+    func testHistoryManagerUserDeletionsPersistPerAccountWithTtl() {
+        let ud = UserDefaults(suiteName: "org.safegram.tilav.histtest.\(UUID().uuidString)")!
+        var now: TimeInterval = 1_000_000
+        let hist = SafegramHistoryManager(defaults: ud, currentTime: { now })
+        hist.markUserDeleted(accountId: 5, peerId: 1001, messageId: 77)
+        XCTAssertTrue(hist.isUserDeleted(accountId: 5, peerId: 1001, messageId: 77))
+        XCTAssertFalse(hist.isUserDeleted(accountId: 6, peerId: 1001, messageId: 77))
+
+        // Survives a restart within the TTL.
+        now += 60
+        let restarted = SafegramHistoryManager(defaults: ud, currentTime: { now })
+        XCTAssertTrue(restarted.isUserDeleted(accountId: 5, peerId: 1001, messageId: 77))
+
+        // Forgotten after the TTL, also after a restart.
+        now += SafegramHistoryManager.userDeletedTtl
+        XCTAssertFalse(restarted.isUserDeleted(accountId: 5, peerId: 1001, messageId: 77))
+        let later = SafegramHistoryManager(defaults: ud, currentTime: { now })
+        XCTAssertFalse(later.isUserDeleted(accountId: 5, peerId: 1001, messageId: 77))
+    }
+
+    func testHistoryManagerReadsLegacyKeysAndListsAccountMarkers() {
+        let ud = UserDefaults(suiteName: "org.safegram.tilav.histtest.\(UUID().uuidString)")!
+        ud.set(["1001_77", "a5_1002_8", "a6_1003_9"], forKey: "safegram_history_deleted_keys")
+        let legacyEdits: [String: [SafegramEditedVersion]] = ["1001_77": [SafegramEditedVersion(text: "old", editedAtUnix: 10)]]
+        ud.set(try? JSONEncoder().encode(legacyEdits), forKey: "safegram_history_edits_json")
+        let hist = SafegramHistoryManager(defaults: ud)
+
+        XCTAssertTrue(hist.isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
+        XCTAssertTrue(hist.isMessagePreservedAfterDelete(accountId: 5, peerId: 1002, messageId: 8))
+        XCTAssertFalse(hist.isMessagePreservedAfterDelete(accountId: 5, peerId: 1003, messageId: 9))
+        XCTAssertEqual(hist.preservedDeletedMessages(accountId: 5), [SafegramPreservedMessageRef(peerId: 1002, messageId: 8)])
+        XCTAssertEqual(hist.getEditHistory(accountId: 5, peerId: 1001, messageId: 77).map(\.text), ["old"])
+
+        hist.removePreservedDeletedMarkers(accountId: 5, messages: [SafegramPreservedMessageRef(peerId: 1002, messageId: 8)])
+        XCTAssertFalse(hist.isMessagePreservedAfterDelete(accountId: 5, peerId: 1002, messageId: 8))
+        XCTAssertEqual(hist.preservedDeletedCount, 2)
+        hist.clearPreservedDeletedMarkers()
+        XCTAssertEqual(hist.preservedDeletedCount, 0)
+        XCTAssertFalse(SafegramHistoryManager(defaults: ud).isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
+    }
+
     func testPhotoLensEntitiesAndSmartBlurPiiDetection() {
         let lines = [
             "Karta: 9860 1901 1066 7697",

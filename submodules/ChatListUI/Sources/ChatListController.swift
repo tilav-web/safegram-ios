@@ -2158,6 +2158,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     })
                 })
                 if case .chatList(.root) = self.location, self.safegramStoriesObserver == nil {
+                    safegramStartServiceStoryRingSync(account: self.context.account)
                     self.safegramStoriesObserver = NotificationCenter.default.addObserver(forName: .safegramStoriesUpdated, object: nil, queue: .main) { [weak self] _ in
                         guard let self, let raw = self.rawStorySubscriptions else {
                             return

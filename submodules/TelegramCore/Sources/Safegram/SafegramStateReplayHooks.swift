@@ -85,14 +85,16 @@ extension ReplayContext {
         let mappedIds = transaction.messageIdsForGlobalIds(ids)
         var idsToActuallyDelete: [Int32] = []
         let idSet = Set(ids)
+        let accountId = accountPeerId.toInt64()
         for msgId in mappedIds {
-            if SafegramHistoryManager.shared.isUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
-                SafegramHistoryManager.shared.removeUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+            if SafegramHistoryManager.shared.isUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
+                SafegramHistoryManager.shared.removeUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
                 if idSet.contains(msgId.id) {
                     idsToActuallyDelete.append(msgId.id)
                 }
             } else {
-                SafegramHistoryManager.shared.markMessageDeletedLocally(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                SafegramHistoryManager.shared.markMessageDeletedLocally(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                safegramRefreshPreservedMessage(msgId)
             }
         }
         if idsToActuallyDelete.isEmpty {
@@ -111,12 +113,14 @@ extension ReplayContext {
     /// Anti-Delete for `applyDeleteMessages`, called only while `SafegramConfig.shared.isAntiDeleteEnabled`.
     func safegramApplyAntiDeleteMessages(_ ids: [MessageId]) {
         var filteredIds: [MessageId] = []
+        let accountId = accountPeerId.toInt64()
         for msgId in ids {
-            if SafegramHistoryManager.shared.isUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
-                SafegramHistoryManager.shared.removeUserDeleted(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+            if SafegramHistoryManager.shared.isUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
+                SafegramHistoryManager.shared.removeUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
                 filteredIds.append(msgId)
             } else {
-                SafegramHistoryManager.shared.markMessageDeletedLocally(peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                SafegramHistoryManager.shared.markMessageDeletedLocally(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+                safegramRefreshPreservedMessage(msgId)
             }
         }
         if filteredIds.isEmpty {
@@ -126,5 +130,18 @@ extension ReplayContext {
             self.addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
         })
         deletedMessageIds.append(contentsOf: filteredIds.map { .messageId($0) })
+    }
+
+    /// Rewrites a kept message unchanged, so the open chat lays its bubble out again and shows the "deleted" marker
+    /// next to its time (`ChatMessageDateAndStatusNode/Sources/SafegramDeletedMessageMarker.swift`). Only the local
+    /// copy is touched; nothing is sent.
+    private func safegramRefreshPreservedMessage(_ id: MessageId) {
+        guard SafegramHistoryManager.shared.isMessagePreservedAfterDelete(accountId: accountPeerId.toInt64(), peerId: id.peerId.toInt64(), messageId: id.id), transaction.getMessage(id) != nil else {
+            return
+        }
+        transaction.updateMessage(id, update: { currentMessage in
+            let storeForwardInfo = currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init)
+            return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: currentMessage.attributes, media: currentMessage.media))
+        })
     }
 }
