@@ -863,7 +863,7 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
             }
             return true
         case let .forward(source, _, _, _, _):
-            if source.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId && peerId != account.peerId {
+            if source.peerId.namespace == Namespaces.Peer.CloudUser && source.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId && peerId != account.peerId {
                 let alertText = SafegramConfig.tr(
                     uz: "Telegram servis xabarlarini (777000) boshqalarga uzatish bloklangan!",
                     ru: "Пересылка сервисных сообщений Telegram (777000) заблокирована!",

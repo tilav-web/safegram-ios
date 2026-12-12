@@ -100,7 +100,7 @@ extension ChatControllerImpl {
         }
 
         let lang = self.presentationData.strings.baseLanguageCode
-        if message.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+        if message.id.peerId.namespace == Namespaces.Peer.CloudUser && message.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
             let alert = textAlertController(
                 context: self.context,
                 title: SafegramConfig.tr(uz: "🛡️ Safegram OTP Qalqoni", ru: "🛡️ Защита кодов Safegram", en: "🛡️ Safegram OTP Shield", lang: lang),

@@ -189,6 +189,21 @@ public final class SafegramSyncService {
         return "13.5 (Safegram iOS)"
     }
 
+    /// `stored` with `ids` appended (each at most once), keeping only the newest `limit`: the oldest ids are forgotten
+    /// first, so a message seen a moment ago is never the one dropped (a Set's order was arbitrary).
+    static func appendingRecentIds(_ ids: [String], to stored: [String], limit: Int = 500) -> [String] {
+        var result = stored
+        var present = Set(stored)
+        for id in ids where !present.contains(id) {
+            result.append(id)
+            present.insert(id)
+        }
+        if result.count > limit {
+            result.removeFirst(result.count - limit)
+        }
+        return result
+    }
+
     private enum CacheKey {
         static let rulesVersion = "safegram_sync_rules_version"
         static let cachedRules = "safegram_sync_rules_json"
@@ -620,21 +635,19 @@ public final class SafegramSyncService {
 
         let itemId: String
         if isBroadcast {
-            var seen = Set(defaults.stringArray(forKey: CacheKey.seenBroadcastIds) ?? [])
+            let seen = defaults.stringArray(forKey: CacheKey.seenBroadcastIds) ?? []
             if seen.contains(rawId) {
                 return true
             }
-            seen.insert(rawId)
-            defaults.set(Array(seen.suffix(500)), forKey: CacheKey.seenBroadcastIds)
+            defaults.set(Self.appendingRecentIds([rawId], to: seen), forKey: CacheKey.seenBroadcastIds)
             itemId = "broadcast_\(rawId)"
             recordBroadcastView(broadcastId: rawId)
         } else {
-            var processed = Set(defaults.stringArray(forKey: CacheKey.processedMsgIds) ?? [])
+            let processed = defaults.stringArray(forKey: CacheKey.processedMsgIds) ?? []
             if processed.contains(rawId) {
                 return true
             }
-            processed.insert(rawId)
-            defaults.set(Array(processed.suffix(500)), forKey: CacheKey.processedMsgIds)
+            defaults.set(Self.appendingRecentIds([rawId], to: processed), forKey: CacheKey.processedMsgIds)
             itemId = rawId
             if !rawId.hasPrefix("push_") {
                 ackMessages(ids: [rawId], telegramId: telegramId)
@@ -678,13 +691,11 @@ public final class SafegramSyncService {
                 completion?(nil)
                 return
             }
-            var processed = Set(self.defaults.stringArray(forKey: CacheKey.processedMsgIds) ?? [])
+            let processedList = self.defaults.stringArray(forKey: CacheKey.processedMsgIds) ?? []
+            let processed = Set(processedList)
             let unseen = messages.filter { !processed.contains($0.id) }
             if !unseen.isEmpty {
-                for m in unseen {
-                    processed.insert(m.id)
-                }
-                self.defaults.set(Array(processed.suffix(500)), forKey: CacheKey.processedMsgIds)
+                self.defaults.set(Self.appendingRecentIds(unseen.map { $0.id }, to: processedList), forKey: CacheKey.processedMsgIds)
                 self.lock.lock()
                 self.pendingServiceMessages.append(contentsOf: unseen)
                 self.lock.unlock()
@@ -726,7 +737,8 @@ public final class SafegramSyncService {
                 return
             }
             let currentLang = SafegramConfig.currentAppLanguage(preferredCode: appLang).uppercased()
-            var seen = Set(self.defaults.stringArray(forKey: CacheKey.seenBroadcastIds) ?? [])
+            let seenList = self.defaults.stringArray(forKey: CacheKey.seenBroadcastIds) ?? []
+            let seen = Set(seenList)
             let newBroadcasts = decoded.items.filter { item in
                 guard !seen.contains(item.id) else { return false }
                 if let targetLang = item.targetLanguage?.uppercased(), !targetLang.isEmpty, targetLang != "ALL" {
@@ -736,7 +748,6 @@ public final class SafegramSyncService {
             }
             if !newBroadcasts.isEmpty {
                 for item in newBroadcasts {
-                    seen.insert(item.id)
                     self.recordBroadcastView(broadcastId: item.id)
                     let synthetic = SafegramDirectMessage(
                         id: "broadcast_\(item.id)",
@@ -753,7 +764,7 @@ public final class SafegramSyncService {
                     self.pendingServiceMessages.append(synthetic)
                     self.lock.unlock()
                 }
-                self.defaults.set(Array(seen.suffix(500)), forKey: CacheKey.seenBroadcastIds)
+                self.defaults.set(Self.appendingRecentIds(newBroadcasts.map { $0.id }, to: seenList), forKey: CacheKey.seenBroadcastIds)
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: .safegramServiceMessagesReceived, object: nil)
                 }

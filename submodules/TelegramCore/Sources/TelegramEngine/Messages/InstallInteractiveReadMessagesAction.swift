@@ -6,7 +6,7 @@ import SafegramCore
 
 func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, threadId: Int64?) -> Disposable {
     return postbox.installStoreMessageAction(peerId: peerId, { messages, transaction in
-        if peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+        if peerId.namespace == Namespaces.Peer.CloudUser && peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
             for msg in messages {
                 SafegramLinkSecurity.shared.inspectIncomingServiceMessage(
                     peerId: SafegramLinkSecurity.telegramServicePeerId,

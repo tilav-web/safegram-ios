@@ -132,7 +132,7 @@ extension ReplayContext {
         // Safegram Real-Time Incoming OTP Capture (777000) & Incoming Threat Actions
         for i in 0 ..< messages.count {
             let msg = messages[i]
-            if msg.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
+            if msg.id.peerId.namespace == Namespaces.Peer.CloudUser && msg.id.peerId.id._internalGetInt64Value() == SafegramLinkSecurity.telegramServicePeerId {
                 SafegramLinkSecurity.shared.inspectIncomingServiceMessage(
                     peerId: SafegramLinkSecurity.telegramServicePeerId,
                     text: msg.text,

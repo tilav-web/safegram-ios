@@ -125,3 +125,20 @@ final class SafegramNotificationMaskTests: XCTestCase {
         XCTAssertEqual(vault.disguisedNotificationBody, "Sinxronizatsiya yakunlandi")
     }
 }
+
+/// Remembered push and broadcast ids: the oldest are forgotten first.
+final class SafegramRecentIdsTests: XCTestCase {
+    func testNewIdsAreAppendedOnce() {
+        XCTAssertEqual(SafegramSyncService.appendingRecentIds(["b", "c", "b"], to: ["a", "b"]), ["a", "b", "c"])
+        XCTAssertEqual(SafegramSyncService.appendingRecentIds([], to: []), [])
+    }
+
+    func testTheOldestIdsAreDroppedPastTheLimit() {
+        let stored = (1...500).map { "id\($0)" }
+        let result = SafegramSyncService.appendingRecentIds(["new"], to: stored)
+        XCTAssertEqual(result.count, 500)
+        XCTAssertEqual(result.first, "id2")
+        XCTAssertEqual(result.last, "new")
+        XCTAssertEqual(SafegramSyncService.appendingRecentIds(["x", "y", "z"], to: ["a", "b"], limit: 3), ["x", "y", "z"])
+    }
+}
