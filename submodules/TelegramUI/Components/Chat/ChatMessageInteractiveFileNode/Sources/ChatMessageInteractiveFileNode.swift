@@ -4,7 +4,6 @@ import AsyncDisplayKit
 import SwiftSignalKit
 import Display
 import TelegramCore
-import SafegramCore
 import UniversalMediaPlayer
 import TelegramPresentationData
 import AccountContext
@@ -40,6 +39,14 @@ import DeviceProximity
 import ShimmeringLinkNode
 import StaticGlassBackground
 import ChatInputDictation
+
+/// Safegram: free voice-to-text, always on (its Safegram Settings toggle is gone). Transcribe ("A") shows on every voice
+/// message for everyone, Premium or not; see `serverTranscriptionUsable` for where the text is made. A function, not a
+/// literal, so the upstream branches it short-circuits stay compiled without "will never be executed" warnings (this
+/// module builds with `-warnings-as-errors`).
+private func safegramOffersFreeTranscription() -> Bool {
+    return true
+}
 
 private struct FetchControls {
     let fetch: (Bool) -> Void
@@ -456,6 +463,16 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         return true
     }
 
+    /// Safegram: whether Transcribe may go to the server, asked without showing anything: Premium or a group boost
+    /// only. A free user's message the device's tinyasr doesn't take is transcribed by Apple's recognizer instead, so
+    /// the trial, its cooldown and the Premium offer never come up.
+    private func serverTranscriptionUsable() -> Bool {
+        guard let arguments = self.arguments else {
+            return false
+        }
+        return arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost
+    }
+
     private func transcribe() {
         guard self.arguments != nil, let context = self.context, let message = self.message else {
             return
@@ -468,7 +485,10 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
         let transcriptionText = self.forcedAudioTranscriptionText ?? transcribedText(message: EngineMessage(message))
         // On the device (the speech settings, on by default without Premium) no trial is needed; the server's
         // transcription passes the trial check first (here, or before the device hands a message to the server).
-        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !SafegramConfig.shared.isVoiceToTextEnabled && !self.serverTranscriptionAllowed() {
+        // Safegram: free voice-to-text, never gated: a message the device's tinyasr can't take goes to the server only
+        // with Premium or a group boost (`serverTranscriptionUsable`), else to Apple's recognizer on the device (master's
+        // `LocalAudioTranscription`), so no trial or Premium prompt is shown.
+        if transcriptionText == nil && !LocalMessageTranscription.isEnabled(context: context, peerId: message.id.peerId) && !safegramOffersFreeTranscription() && !self.serverTranscriptionAllowed() {
             return
         }
         
@@ -488,7 +508,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 // Made the other way than the switch says now: made anew the new way (the guide of 2026-11-24, §8.3). Asked
                 // only when nothing starts anyway (the server's question shows Premium's tooltip).
-                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionAllowed()) {
+                if !shouldBeginTranscription, LocalMessageTranscription.makesAnew(EngineMessage(message), context: context, serverAllowed: self.serverTranscriptionUsable()) {
                     shouldBeginTranscription = true
                 }
             } else {
@@ -519,7 +539,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                             strongSelf.requestUpdateLayout(true)
                         }
                     })
-                } else if context.sharedContext.immediateExperimentalUISettings.localTranscription || SafegramConfig.shared.isVoiceToTextEnabled {
+                } else if context.sharedContext.immediateExperimentalUISettings.localTranscription || !self.serverTranscriptionUsable() {
                     let appLocale = context.sharedContext.currentPresentationData.with { $0 }.strings.baseLanguageCode
                     
                     let signal: Signal<LocallyTranscribedAudio?, NoError> = context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: message.id))
@@ -880,7 +900,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                         // A secret chat's are transcribed on the device only, and offered only where it can (the guide of
                         // 2026-11-24, §8.3; before, never offered).
                         displayTranscribe = LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) && LocalMessageTranscription.fitsOnDevice(EngineMessage(arguments.message))
-                    } else if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost || SafegramConfig.shared.isVoiceToTextEnabled {
+                    } else if arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost || safegramOffersFreeTranscription() {
+                        // Safegram: Transcribe ("A") on every voice message, Premium or not.
                         displayTranscribe = true
                     } else if LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) {
                         // Transcribed on the device: offered without Premium.
@@ -912,7 +933,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 }
                 
                 let currentTime = Int32(Date().timeIntervalSince1970)
-                if LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
+                // Safegram: the server's trial cooldown never locks Transcribe (a free user never reaches the server).
+                if !safegramOffersFreeTranscription() && LocalMessageTranscription.isLockedByTrialCooldown(context: arguments.context, message: EngineMessage(arguments.message), hasText: transcribedText != nil, cooldownUntil: arguments.associatedData.audioTranscriptionTrial.cooldownUntilTime, now: currentTime) {
                     updatedAudioTranscriptionState = .locked
                 }
                 

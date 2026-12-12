@@ -128,3 +128,28 @@ func safegramRegisterApsTokenViaWebPushBridge(account: Account, flags: Int32, to
         }
     }
 }
+
+// MARK: - State/ManagedAccountPresence.swift
+
+/// Ghost Mode's Hide Online, as a signal that follows the setting: while it is true the account reports itself
+/// offline even in the foreground.
+private func safegramHideOnlineSignal() -> Signal<Bool, NoError> {
+    return Signal { subscriber in
+        subscriber.putNext(SafegramConfig.shared.isHideOnline)
+        let observer = NotificationCenter.default.addObserver(forName: .safegramSettingsUpdated, object: nil, queue: nil, using: { _ in
+            subscriber.putNext(SafegramConfig.shared.isHideOnline)
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
+}
+
+/// The presence the account reports: `shouldKeepOnlinePresence`, forced offline while Ghost Mode hides online.
+func safegramFilteredOnlinePresence(_ shouldKeepOnlinePresence: Signal<Bool, NoError>) -> Signal<Bool, NoError> {
+    return combineLatest(shouldKeepOnlinePresence, safegramHideOnlineSignal())
+    |> map { keepOnline, hideOnline -> Bool in
+        return keepOnline && !hideOnline
+    }
+}

@@ -147,14 +147,9 @@ public func makeSafegramStorySubscriptionItem(
     stories: [SafegramStoryItem],
     profile: SafegramServiceProfile? = nil
 ) -> EngineStorySubscriptions.Item {
-    let displayName: String
-    if let firstTitle = stories.first?.channelTitle.trimmingCharacters(in: .whitespacesAndNewlines), !firstTitle.isEmpty {
-        displayName = firstTitle
-    } else if let profName = profile?.name.trimmingCharacters(in: .whitespacesAndNewlines), !profName.isEmpty {
-        displayName = profName
-    } else {
-        displayName = "Safegram"
-    }
+    // Always "Safegram": a story's `channelTitle` is the Telegram channel the server took the post from
+    // (`telegram-channel-bot.service.ts`: `post.chat.title`), not the author users should see.
+    let displayName = "Safegram"
 
     let serviceUser = TelegramUser(
         id: safegramServicePeerId,

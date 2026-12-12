@@ -6,6 +6,8 @@ import TelegramCore
 import TelegramPresentationData
 import PresentationDataUtils
 import ItemListUI
+import ItemListPeerItem
+import TelegramStringFormatting
 import AccountContext
 import SafegramCore
 
@@ -354,22 +356,92 @@ public func makeSafegramHiddenSettingsController(
 
 // MARK: - Hidden Chats Vault List Controller (Supports Authentic Empty Decoy Mode)
 
+/// Emits once on subscription and again on every `.safegramHiddenChatsUpdated` (hide, unhide, unhide all), on the main
+/// queue. The vault list and both chat list screens (`safegramRefreshingOnHiddenChatsUpdate` in ChatListUI) refresh on it.
+public func safegramHiddenChatsUpdates() -> Signal<Void, NoError> {
+    return Signal { subscriber in
+        subscriber.putNext(Void())
+        let observer = NotificationCenter.default.addObserver(forName: .safegramHiddenChatsUpdated, object: nil, queue: .main, using: { _ in
+            subscriber.putNext(Void())
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+}
+
 private enum SafegramVaultListSection: Int32 {
     case chats
+}
+
+/// One hidden chat as the vault lists it: what a chat list row shows (avatar, title, last message, date, unread count).
+private struct SafegramVaultPeerRow: Equatable {
+    let peer: EnginePeer
+    let previewText: String
+    let dateText: String
+    let unreadCount: Int
+}
+
+private struct SafegramVaultRawRow {
+    let peer: EnginePeer
+    let topMessage: EngineMessage?
+    let unreadCount: Int
+}
+
+private struct SafegramVaultListState: Equatable {
+    var editing: Bool = false
+    var peerIdWithRevealedOptions: EnginePeer.Id?
+}
+
+private final class SafegramVaultListArguments {
+    let context: AccountContext
+    let openPeer: (EnginePeer.Id) -> Void
+    let unhidePeer: (EnginePeer.Id) -> Void
+    let setPeerIdWithRevealedOptions: (EnginePeer.Id?, EnginePeer.Id?) -> Void
+
+    init(
+        context: AccountContext,
+        openPeer: @escaping (EnginePeer.Id) -> Void,
+        unhidePeer: @escaping (EnginePeer.Id) -> Void,
+        setPeerIdWithRevealedOptions: @escaping (EnginePeer.Id?, EnginePeer.Id?) -> Void
+    ) {
+        self.context = context
+        self.openPeer = openPeer
+        self.unhidePeer = unhidePeer
+        self.setPeerIdWithRevealedOptions = setPeerIdWithRevealedOptions
+    }
+}
+
+private enum SafegramVaultListEntryId: Hashable {
+    case header
+    case emptyText
+    case peer(EnginePeer.Id)
+    case footer
 }
 
 private enum SafegramVaultListEntry: ItemListNodeEntry {
     case header(PresentationTheme, String)
     case emptyText(PresentationTheme, String)
-    case peerRow(Int32, PresentationTheme, Int64, String)
+    case peerRow(Int32, SafegramVaultPeerRow, ItemListPeerItemEditing, String)
+    case footer(PresentationTheme, String)
 
     var section: ItemListSectionId { return SafegramVaultListSection.chats.rawValue }
 
-    var stableId: Int32 {
+    var stableId: SafegramVaultListEntryId {
         switch self {
-        case .header: return 1
-        case .emptyText: return 2
-        case let .peerRow(idx, _, _, _): return 100 + idx
+        case .header: return .header
+        case .emptyText: return .emptyText
+        case let .peerRow(_, row, _, _): return .peer(row.peer.id)
+        case .footer: return .footer
+        }
+    }
+
+    private var sortIndex: Int32 {
+        switch self {
+        case .header: return 0
+        case .emptyText: return 1
+        case let .peerRow(index, _, _, _): return 100 + index
+        case .footer: return Int32.max
         }
     }
 
@@ -377,28 +449,81 @@ private enum SafegramVaultListEntry: ItemListNodeEntry {
         switch (lhs, rhs) {
         case let (.header(t1, s1), .header(t2, s2)): return t1 === t2 && s1 == s2
         case let (.emptyText(t1, s1), .emptyText(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.peerRow(i1, t1, p1, n1), .peerRow(i2, t2, p2, n2)): return i1 == i2 && t1 === t2 && p1 == p2 && n1 == n2
+        case let (.peerRow(i1, r1, e1, u1), .peerRow(i2, r2, e2, u2)): return i1 == i2 && r1 == r2 && e1 == e2 && u1 == u2
+        case let (.footer(t1, s1), .footer(t2, s2)): return t1 === t2 && s1 == s2
         default: return false
         }
     }
 
     static func <(lhs: SafegramVaultListEntry, rhs: SafegramVaultListEntry) -> Bool {
-        return lhs.stableId < rhs.stableId
+        return lhs.sortIndex < rhs.sortIndex
     }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-        let onSelectPeer = arguments as! (Int64) -> Void
+        let args = arguments as! SafegramVaultListArguments
         switch self {
         case let .header(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .emptyText(_, text):
+        case let .emptyText(_, text), let .footer(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .peerRow(_, _, peerIdInt64, title):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, action: {
-                onSelectPeer(peerIdInt64)
-            })
+        case let .peerRow(_, row, editing, unhideTitle):
+            let peerId = row.peer.id
+            let text: ItemListPeerItemText = row.previewText.isEmpty ? .none : .text(row.previewText, .secondary)
+            let label: ItemListPeerItemLabel
+            if row.unreadCount > 0 {
+                label = .badge("\(row.unreadCount)")
+            } else if !row.dateText.isEmpty {
+                label = .text(row.dateText, .standard, nil, false)
+            } else {
+                label = .none
+            }
+            let revealOptions = ItemListPeerItemRevealOptions(options: [
+                ItemListPeerItemRevealOption(type: .accent, title: unhideTitle, action: {
+                    args.unhidePeer(peerId)
+                })
+            ])
+            return ItemListPeerItem(
+                presentationData: presentationData,
+                dateTimeFormat: presentationData.dateTimeFormat,
+                nameDisplayOrder: presentationData.nameDisplayOrder,
+                context: args.context,
+                peer: row.peer,
+                presence: nil,
+                text: text,
+                label: label,
+                editing: editing,
+                revealOptions: revealOptions,
+                switchValue: nil,
+                enabled: true,
+                selectable: true,
+                sectionId: self.section,
+                action: {
+                    args.openPeer(peerId)
+                },
+                setPeerIdWithRevealedOptions: { previousId, id in
+                    args.setPeerIdWithRevealedOptions(previousId, id)
+                },
+                removePeer: { id in
+                    args.unhidePeer(id)
+                }
+            )
         }
     }
+}
+
+/// The chat list's preview line: the top message's text (media as "Photo", "Video", ...), prefixed with its author in
+/// groups and channels.
+private func safegramVaultPreviewText(context: AccountContext, presentationData: PresentationData, peer: EnginePeer, message: EngineMessage) -> String {
+    let contentSettings = context.currentContentSettings.with { $0 }
+    let (description, _, _) = descriptionStringForMessage(contentSettings: contentSettings, message: message, strings: presentationData.strings, nameDisplayOrder: presentationData.nameDisplayOrder, dateTimeFormat: presentationData.dateTimeFormat, accountPeerId: context.account.peerId)
+    let text = description.string.replacingOccurrences(of: "\n", with: " ")
+    if case .user = peer {
+        return text
+    }
+    if let author = message.author, author.id != peer.id, author.id != context.account.peerId {
+        return "\(author.compactDisplayTitle): \(text)"
+    }
+    return text
 }
 
 public func makeSafegramHiddenVaultController(
@@ -406,45 +531,107 @@ public func makeSafegramHiddenVaultController(
     vaultState: SafegramVaultState,
     openPeer: @escaping (EnginePeer.Id) -> Void
 ) -> ViewController {
-    let revisionPromise = ValuePromise<Int>(0, ignoreRepeated: false)
-    var rev = 0
     var dismissImpl: (() -> Void)?
 
-    let hiddenIds: [Int64] = (vaultState == .unlockedReal) ? Array(SafegramHiddenChatsManager.shared.hiddenPeerIds()).sorted() : []
-    let peersSignal: Signal<[(Int64, String)], NoError>
-    if hiddenIds.isEmpty {
-        peersSignal = .single([])
+    let initialState = SafegramVaultListState()
+    let statePromise = ValuePromise(initialState, ignoreRepeated: true)
+    let stateValue = Atomic(value: initialState)
+    let updateState: ((SafegramVaultListState) -> SafegramVaultListState) -> Void = { f in
+        statePromise.set(stateValue.modify { f($0) })
+    }
+
+    // The decoy vault is always empty. The real one follows the hidden set, so an unhidden chat leaves the list at once.
+    let hiddenIdsSignal: Signal<[Int64], NoError>
+    if vaultState == .unlockedReal {
+        hiddenIdsSignal = safegramHiddenChatsUpdates()
+        |> map { _ -> [Int64] in
+            return Array(SafegramHiddenChatsManager.shared.hiddenPeerIds()).sorted()
+        }
+        |> distinctUntilChanged
     } else {
-        peersSignal = context.engine.data.get(
-            EngineDataMap(hiddenIds.map { TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id($0)) })
+        hiddenIdsSignal = .single([])
+    }
+
+    let rowsSignal: Signal<[SafegramVaultRawRow], NoError> = hiddenIdsSignal
+    |> mapToSignal { hiddenIds -> Signal<[SafegramVaultRawRow], NoError> in
+        if hiddenIds.isEmpty {
+            return .single([])
+        }
+        let peerIds = hiddenIds.map { EnginePeer.Id($0) }
+        return context.engine.data.subscribe(
+            EngineDataMap(peerIds.map { TelegramEngine.EngineData.Item.Peer.Peer(id: $0) }),
+            EngineDataMap(peerIds.map { TelegramEngine.EngineData.Item.Messages.TopMessage(id: $0) }),
+            EngineDataMap(peerIds.map { TelegramEngine.EngineData.Item.Messages.PeerUnreadCount(id: $0) })
         )
-        |> map { peerMap -> [(Int64, String)] in
-            var rows: [(Int64, String)] = []
-            for raw in hiddenIds {
-                let pid = EnginePeer.Id(raw)
-                if let maybePeer = peerMap[pid], let peer = maybePeer {
-                    rows.append((raw, peer.compactDisplayTitle))
-                } else {
-                    rows.append((raw, "Chat #\(pid.id._internalGetInt64Value())"))
+        |> map { peers, topMessages, unreadCounts -> [SafegramVaultRawRow] in
+            var rows: [SafegramVaultRawRow] = []
+            for peerId in peerIds {
+                // A chat the local database does not know is not in the chat list either: nothing to show for it.
+                guard let maybePeer = peers[peerId], let peer = maybePeer else {
+                    continue
                 }
+                let topMessage: EngineMessage? = topMessages[peerId] ?? nil
+                rows.append(SafegramVaultRawRow(peer: peer, topMessage: topMessage, unreadCount: unreadCounts[peerId] ?? 0))
             }
-            return rows
+            // Newest first, like the chat list.
+            return rows.enumerated().sorted { lhs, rhs in
+                let lhsTimestamp = lhs.element.topMessage?.timestamp
+                let rhsTimestamp = rhs.element.topMessage?.timestamp
+                switch (lhsTimestamp, rhsTimestamp) {
+                case let (lhsTimestamp?, rhsTimestamp?) where lhsTimestamp != rhsTimestamp:
+                    return lhsTimestamp > rhsTimestamp
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                default:
+                    return lhs.offset < rhs.offset
+                }
+            }.map { $0.element }
         }
     }
 
-    let onSelectPeer: (Int64) -> Void = { peerIdInt64 in
-        dismissImpl?()
-        openPeer(EnginePeer.Id(peerIdInt64))
-    }
+    let arguments = SafegramVaultListArguments(
+        context: context,
+        openPeer: { peerId in
+            dismissImpl?()
+            openPeer(peerId)
+        },
+        unhidePeer: { peerId in
+            updateState { state in
+                var state = state
+                if state.peerIdWithRevealedOptions == peerId {
+                    state.peerIdWithRevealedOptions = nil
+                }
+                return state
+            }
+            // Posts `.safegramHiddenChatsUpdated`: this list drops the row and the chat lists show the chat again.
+            SafegramHiddenChatsManager.shared.setPeerHidden(peerId.toInt64(), hidden: false)
+        },
+        setPeerIdWithRevealedOptions: { peerId, fromPeerId in
+            updateState { state in
+                if (peerId == nil && fromPeerId == state.peerIdWithRevealedOptions) || (peerId != nil && fromPeerId == nil) {
+                    var state = state
+                    state.peerIdWithRevealedOptions = peerId
+                    return state
+                } else {
+                    return state
+                }
+            }
+        }
+    )
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, peersSignal, revisionPromise.get())
-    |> map { presentationData, peerRows, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, rowsSignal, statePromise.get())
+    |> map { presentationData, rawRows, state -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let lang = presentationData.strings.baseLanguageCode
         let theme = presentationData.theme
+        let now = Int32(Date().timeIntervalSince1970)
+        let unhideTitle = SafegramConfig.tr(uz: "Yashirishdan chiqarish", ru: "Убрать из скрытых", en: "Unhide", lang: lang)
+
         var entries: [SafegramVaultListEntry] = [
             .header(theme, SafegramConfig.tr(uz: "YASHIRIN CHATLAR", ru: "СКРЫТЫЕ ЧАТЫ", en: "HIDDEN CHATS", lang: lang))
         ]
-        if peerRows.isEmpty {
+        if rawRows.isEmpty {
             entries.append(.emptyText(theme, SafegramConfig.tr(
                 uz: "Hozircha yashirin chatlar yo'q.",
                 ru: "Скрытых чатов пока нет.",
@@ -452,19 +639,54 @@ public func makeSafegramHiddenVaultController(
                 lang: lang
             )))
         } else {
-            for (idx, row) in peerRows.enumerated() {
-                entries.append(.peerRow(Int32(idx), theme, row.0, row.1))
+            for (index, rawRow) in rawRows.enumerated() {
+                var previewText = ""
+                var dateText = ""
+                if let message = rawRow.topMessage {
+                    previewText = safegramVaultPreviewText(context: context, presentationData: presentationData, peer: rawRow.peer, message: message)
+                    dateText = stringForRelativeTimestamp(strings: presentationData.strings, relativeTimestamp: message.timestamp, relativeTo: now, dateTimeFormat: presentationData.dateTimeFormat)
+                }
+                let row = SafegramVaultPeerRow(peer: rawRow.peer, previewText: previewText, dateText: dateText, unreadCount: rawRow.unreadCount)
+                let editing = ItemListPeerItemEditing(editable: true, editing: state.editing, revealed: rawRow.peer.id == state.peerIdWithRevealedOptions)
+                entries.append(.peerRow(Int32(index), row, editing, unhideTitle))
+            }
+            entries.append(.footer(theme, SafegramConfig.tr(
+                uz: "Chatni yashirin chatlardan chiqarish uchun uni chapga suring.",
+                ru: "Смахните чат влево, чтобы убрать его из скрытых.",
+                en: "Swipe a chat to the left to unhide it.",
+                lang: lang
+            )))
+        }
+
+        var rightNavigationButton: ItemListNavigationButton?
+        if !rawRows.isEmpty {
+            if state.editing {
+                rightNavigationButton = ItemListNavigationButton(content: .text(presentationData.strings.Common_Done), style: .bold, enabled: true, action: {
+                    updateState { state in
+                        var state = state
+                        state.editing = false
+                        return state
+                    }
+                })
+            } else {
+                rightNavigationButton = ItemListNavigationButton(content: .text(presentationData.strings.Common_Edit), style: .regular, enabled: true, action: {
+                    updateState { state in
+                        var state = state
+                        state.editing = true
+                        return state
+                    }
+                })
             }
         }
 
-        let state = ItemListControllerState(
+        let controllerState = ItemListControllerState(
             presentationData: ItemListPresentationData(presentationData),
             title: .text(SafegramConfig.tr(uz: "🛡️ Yashirin Seyf", ru: "🛡️ Скрытый сейф", en: "🛡️ Hidden Vault", lang: lang)),
             leftNavigationButton: ItemListNavigationButton(content: .text(presentationData.strings.Common_Close), style: .regular, enabled: true, action: {
                 SafegramHiddenChatsManager.shared.lockVault()
                 dismissImpl?()
             }),
-            rightNavigationButton: nil,
+            rightNavigationButton: rightNavigationButton,
             backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back)
         )
         let listState = ItemListNodeState(
@@ -472,14 +694,12 @@ public func makeSafegramHiddenVaultController(
             entries: entries,
             style: .blocks
         )
-        return (state, (listState, onSelectPeer))
+        return (controllerState, (listState, arguments))
     }
 
     let controller = ItemListController(context: context, state: signal)
     controller.navigationPresentation = .modal
     dismissImpl = { [weak controller] in
-        rev += 1
-        revisionPromise.set(rev)
         controller?.dismiss()
     }
     return controller

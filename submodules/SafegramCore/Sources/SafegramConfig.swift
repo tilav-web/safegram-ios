@@ -73,7 +73,7 @@ public final class SafegramConfig {
             "hideVoiceRead": true,
             "hideStories": true,
             "hideTyping": true,
-            "autoMarkReadOnReply": true,
+            "hideOnline": true,
             "showChatId": true,
             "antiDelete": false,
             "editHistory": false,
@@ -82,10 +82,6 @@ public final class SafegramConfig {
             "photoScamScan": false,
             "antiFakeBanking": true,
             "magicBytesScan": true,
-            "iosProfileShield": true,
-            "voiceToTextEnabled": true,
-            "shareProfileWithServer": false,
-            "otpProtection": true
         ])
     }
 
@@ -93,12 +89,6 @@ public final class SafegramConfig {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .safegramSettingsUpdated, object: nil)
         }
-    }
-
-    /// User consent to send profile data (name, username, device model, account list) to the Safegram server.
-    public var isShareProfileEnabled: Bool {
-        get { defaults.bool(forKey: "shareProfileWithServer") }
-        set { defaults.set(newValue, forKey: "shareProfileWithServer"); notifyUpdated() }
     }
 
     public var isGhostModeEnabled: Bool {
@@ -156,6 +146,16 @@ public final class SafegramConfig {
         return isGhostModeActive && hideTypingSetting
     }
 
+    public var hideOnlineSetting: Bool {
+        get { defaults.bool(forKey: "hideOnline") }
+        set { defaults.set(newValue, forKey: "hideOnline"); notifyUpdated() }
+    }
+
+    /// Ghost Mode: the account never reports itself online (`account.updateStatus(offline: false)` is not sent).
+    public var isHideOnline: Bool {
+        return isGhostModeActive && hideOnlineSetting
+    }
+
     public var isShowChatId: Bool {
         get { defaults.bool(forKey: "showChatId") }
         set { defaults.set(newValue, forKey: "showChatId"); notifyUpdated() }
@@ -176,9 +176,10 @@ public final class SafegramConfig {
         set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
     }
 
+    /// Always on, not a setting: replying in a chat marks it read even under Hide Read (Telegram's rules: nobody
+    /// writes into a chat without having read it).
     public var isAutoMarkReadOnReplyEnabled: Bool {
-        get { defaults.bool(forKey: "autoMarkReadOnReply") }
-        set { defaults.set(newValue, forKey: "autoMarkReadOnReply"); notifyUpdated() }
+        return true
     }
 
     public func markPeerForceReadOnce(_ peerId: Int64) {
@@ -204,11 +205,6 @@ public final class SafegramConfig {
         set { defaults.set(newValue, forKey: "magicBytesScan"); notifyUpdated() }
     }
 
-    public var isVoiceToTextEnabled: Bool {
-        get { defaults.bool(forKey: "voiceToTextEnabled") }
-        set { defaults.set(newValue, forKey: "voiceToTextEnabled"); notifyUpdated() }
-    }
-
     public var isConfirmVoiceVideoEnabled: Bool {
         get { defaults.bool(forKey: "confirmVoiceVideo") }
         set { defaults.set(newValue, forKey: "confirmVoiceVideo"); notifyUpdated() }
@@ -220,14 +216,14 @@ public final class SafegramConfig {
     }
 
     /// Hides the Telegram service chat (777000, login codes) from screenshots, screen recordings and mirroring.
+    /// Always on, not a setting: anti-phishing protection cannot be switched off.
     public var isOtpProtectionEnabled: Bool {
-        get { defaults.bool(forKey: "otpProtection") }
-        set { defaults.set(newValue, forKey: "otpProtection"); notifyUpdated() }
+        return true
     }
 
+    /// Always on, not a setting: anti-phishing protection cannot be switched off.
     public var isIosProfileShieldEnabled: Bool {
-        get { defaults.bool(forKey: "iosProfileShield") }
-        set { defaults.set(newValue, forKey: "iosProfileShield"); notifyUpdated() }
+        return true
     }
 
     public func hasProvisionedDefaultFolders(userId: Int64) -> Bool {

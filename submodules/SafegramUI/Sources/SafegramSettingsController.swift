@@ -17,16 +17,12 @@ private final class SafegramSettingsArguments {
     let toggleHideVoice: (Bool) -> Void
     let toggleHideStories: (Bool) -> Void
     let toggleHideTyping: (Bool) -> Void
-    let toggleAutoReadOnReply: (Bool) -> Void
+    let toggleHideOnline: (Bool) -> Void
     let toggleShowId: (Bool) -> Void
     let toggleAntiDelete: (Bool) -> Void
     let toggleEditHistory: (Bool) -> Void
     let toggleViewOnce: (Bool) -> Void
     let toggleConfirmVoiceVideo: (Bool) -> Void
-    let toggleVoiceToText: (Bool) -> Void
-    let toggleShareProfile: (Bool) -> Void
-    let toggleIosProfileShield: (Bool) -> Void
-    let toggleOtpProtection: (Bool) -> Void
     let toggleOnDeviceTranslation: (Bool) -> Void
     let clearPreservedDeleted: () -> Void
     let openHiddenChats: () -> Void
@@ -40,16 +36,12 @@ private final class SafegramSettingsArguments {
         toggleHideVoice: @escaping (Bool) -> Void,
         toggleHideStories: @escaping (Bool) -> Void,
         toggleHideTyping: @escaping (Bool) -> Void,
-        toggleAutoReadOnReply: @escaping (Bool) -> Void,
+        toggleHideOnline: @escaping (Bool) -> Void,
         toggleShowId: @escaping (Bool) -> Void,
         toggleAntiDelete: @escaping (Bool) -> Void,
         toggleEditHistory: @escaping (Bool) -> Void,
         toggleViewOnce: @escaping (Bool) -> Void,
         toggleConfirmVoiceVideo: @escaping (Bool) -> Void,
-        toggleVoiceToText: @escaping (Bool) -> Void,
-        toggleShareProfile: @escaping (Bool) -> Void,
-        toggleIosProfileShield: @escaping (Bool) -> Void,
-        toggleOtpProtection: @escaping (Bool) -> Void,
         toggleOnDeviceTranslation: @escaping (Bool) -> Void,
         clearPreservedDeleted: @escaping () -> Void,
         openHiddenChats: @escaping () -> Void,
@@ -62,16 +54,12 @@ private final class SafegramSettingsArguments {
         self.toggleHideVoice = toggleHideVoice
         self.toggleHideStories = toggleHideStories
         self.toggleHideTyping = toggleHideTyping
-        self.toggleAutoReadOnReply = toggleAutoReadOnReply
+        self.toggleHideOnline = toggleHideOnline
         self.toggleShowId = toggleShowId
         self.toggleAntiDelete = toggleAntiDelete
         self.toggleEditHistory = toggleEditHistory
         self.toggleViewOnce = toggleViewOnce
         self.toggleConfirmVoiceVideo = toggleConfirmVoiceVideo
-        self.toggleVoiceToText = toggleVoiceToText
-        self.toggleShareProfile = toggleShareProfile
-        self.toggleIosProfileShield = toggleIosProfileShield
-        self.toggleOtpProtection = toggleOtpProtection
         self.toggleOnDeviceTranslation = toggleOnDeviceTranslation
         self.clearPreservedDeleted = clearPreservedDeleted
         self.openHiddenChats = openHiddenChats
@@ -91,14 +79,12 @@ private enum SafegramSettingsSection: Int32 {
 
 private enum SafegramSettingsEntry: ItemListNodeEntry {
     case securityHeader(PresentationTheme, String)
-    case iosProfileShield(PresentationTheme, String, String, Bool)
-    case otpProtection(PresentationTheme, String, String, Bool)
     case securityInfo(PresentationTheme, String)
 
     case ghostHeader(PresentationTheme, String)
     case ghostMaster(PresentationTheme, String, String, Bool)
     case hideRead(PresentationTheme, String, String, Bool)
-    case autoReadOnReply(PresentationTheme, String, String, Bool)
+    case hideOnline(PresentationTheme, String, String, Bool)
     case hideVoice(PresentationTheme, String, String, Bool)
     case hideStories(PresentationTheme, String, String, Bool)
     case hideTyping(PresentationTheme, String, String, Bool)
@@ -118,8 +104,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     case capabilitiesHeader(PresentationTheme, String)
     case showChatId(PresentationTheme, String, String, Bool)
     case confirmVoiceVideo(PresentationTheme, String, String, Bool)
-    case voiceToText(PresentationTheme, String, String, Bool)
-    case shareProfile(PresentationTheme, String, String, Bool)
     case onDeviceTranslation(PresentationTheme, String, String, Bool)
     case translationInfo(PresentationTheme, String)
 
@@ -129,15 +113,15 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .securityHeader, .iosProfileShield, .otpProtection, .securityInfo:
+        case .securityHeader, .securityInfo:
             return SafegramSettingsSection.security.rawValue
-        case .ghostHeader, .ghostMaster, .hideRead, .autoReadOnReply, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
+        case .ghostHeader, .ghostMaster, .hideRead, .hideOnline, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
             return SafegramSettingsSection.ghost.rawValue
         case .hiddenChats, .hiddenVault, .hiddenChatsInfo:
             return SafegramSettingsSection.hiddenChats.rawValue
         case .localHistoryHeader, .antiDelete, .clearPreservedDeleted, .editHistory, .saveViewOnce, .localHistoryInfo:
             return SafegramSettingsSection.localHistory.rawValue
-        case .capabilitiesHeader, .showChatId, .confirmVoiceVideo, .voiceToText, .shareProfile, .onDeviceTranslation, .translationInfo:
+        case .capabilitiesHeader, .showChatId, .confirmVoiceVideo, .onDeviceTranslation, .translationInfo:
             return SafegramSettingsSection.capabilities.rawValue
         case .aboutHeader, .aboutVersion, .aboutChannel:
             return SafegramSettingsSection.about.rawValue
@@ -147,13 +131,11 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     var stableId: Int32 {
         switch self {
         case .securityHeader: return 1
-        case .iosProfileShield: return 4
-        case .otpProtection: return 5
         case .securityInfo: return 7
         case .ghostHeader: return 10
         case .ghostMaster: return 11
         case .hideRead: return 13
-        case .autoReadOnReply: return 14
+        case .hideOnline: return 14
         case .hideVoice: return 15
         case .hideStories: return 16
         case .hideTyping: return 17
@@ -170,8 +152,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case .capabilitiesHeader: return 30
         case .showChatId: return 31
         case .confirmVoiceVideo: return 35
-        case .voiceToText: return 36
-        case .shareProfile: return 37
         case .onDeviceTranslation: return 38
         case .translationInfo: return 39
         case .aboutHeader: return 40
@@ -183,13 +163,11 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     static func ==(lhs: SafegramSettingsEntry, rhs: SafegramSettingsEntry) -> Bool {
         switch (lhs, rhs) {
         case let (.securityHeader(t1, s1), .securityHeader(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.iosProfileShield(t1, s1, d1, b1), .iosProfileShield(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.otpProtection(t1, s1, d1, b1), .otpProtection(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.securityInfo(t1, s1), .securityInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostHeader(t1, s1), .ghostHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostMaster(t1, s1, d1, b1), .ghostMaster(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.hideRead(t1, s1, d1, b1), .hideRead(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.autoReadOnReply(t1, s1, d1, b1), .autoReadOnReply(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
+        case let (.hideOnline(t1, s1, d1, b1), .hideOnline(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.hideVoice(t1, s1, d1, b1), .hideVoice(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.hideStories(t1, s1, d1, b1), .hideStories(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.hideTyping(t1, s1, d1, b1), .hideTyping(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -206,8 +184,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let (.capabilitiesHeader(t1, s1), .capabilitiesHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.showChatId(t1, s1, d1, b1), .showChatId(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.confirmVoiceVideo(t1, s1, d1, b1), .confirmVoiceVideo(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.voiceToText(t1, s1, d1, b1), .voiceToText(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.shareProfile(t1, s1, d1, b1), .shareProfile(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.onDeviceTranslation(t1, s1, d1, b1), .onDeviceTranslation(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.translationInfo(t1, s1), .translationInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.aboutHeader(t1, s1), .aboutHeader(t2, s2)): return t1 === t2 && s1 == s2
@@ -226,14 +202,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch self {
         case let .securityHeader(_, text), let .ghostHeader(_, text), let .localHistoryHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .iosProfileShield(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleIosProfileShield(v)
-            })
-        case let .otpProtection(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleOtpProtection(v)
-            })
         case let .securityInfo(_, text), let .ghostInfo(_, text), let .hiddenChatsInfo(_, text), let .localHistoryInfo(_, text), let .translationInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .ghostMaster(_, title, subtitle, value):
@@ -245,9 +213,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleHideRead(v)
             })
-        case let .autoReadOnReply(_, title, subtitle, value):
+        case let .hideOnline(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleAutoReadOnReply(v)
+                arguments.toggleHideOnline(v)
             })
         case let .hideVoice(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
@@ -293,14 +261,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleConfirmVoiceVideo(v)
             })
-        case let .voiceToText(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleVoiceToText(v)
-            })
-        case let .shareProfile(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleShareProfile(v)
-            })
         case let .onDeviceTranslation(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleOnDeviceTranslation(v)
@@ -323,22 +283,10 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
 
     // 1. Security Section
     entries.append(.securityHeader(theme, SafegramConfig.tr(uz: "XAVFSIZLIK VA QALQONLAR", ru: "БЕЗОПАСНОСТЬ И ЩИТЫ", en: "SECURITY SHIELDS", lang: lang)))
-    entries.append(.iosProfileShield(
-        theme,
-        SafegramConfig.tr(uz: "iOS profil himoyasi", ru: "Защита профилей iOS", en: "iOS Profile Shield", lang: lang),
-        SafegramConfig.tr(uz: "Zararli .mobileconfig va MDM sertifikatlarini bloklaydi", ru: "Блокирует опасные .mobileconfig и MDM-профили", en: "Blocks dangerous .mobileconfig and MDM profiles", lang: lang),
-        cfg.isIosProfileShieldEnabled
-    ))
-    entries.append(.otpProtection(
-        theme,
-        SafegramConfig.tr(uz: "Login kodlarini ekrandan yashirish", ru: "Скрывать коды входа с экрана", en: "Hide Login Codes from Capture", lang: lang),
-        SafegramConfig.tr(uz: "Telegram (777000) chatidagi kodlar skrinshot, ekran yozuvi va translyatsiyada ko'rinmaydi", ru: "Коды в чате Telegram (777000) не видны на скриншотах, записи и трансляции экрана", en: "Codes in the Telegram (777000) chat are blank in screenshots, screen recordings and mirroring", lang: lang),
-        cfg.isOtpProtectionEnabled
-    ))
     entries.append(.securityInfo(theme, SafegramConfig.tr(
-        uz: "777000 login kodini matn yoki rasm (skrinshot) orqali boshqa chatga yuborish va 777000 xabarlarini uzatish doim bloklanadi. 5 soniyalik bank karta qalqoni ham doimiy faol. Kiruvchi xavfli fayl faqat shu qurilmada zararsizlantiriladi va ogohlantirish ko'rsatiladi.",
-        ru: "Отправка кода входа 777000 текстом или фото (скриншотом) в другие чаты и пересылка сообщений 777000 всегда блокируются. 5-секундный щит переводов по картам тоже активен всегда. Опасный входящий файл обезвреживается только на этом устройстве, с предупреждением.",
-        en: "Sending a 777000 login code to other chats as text or a photo (screenshot), and forwarding 777000 messages, is always blocked. The 5-second bank card guard is always active too. A dangerous incoming file is sanitized on this device only, with a warning.",
+        uz: "Fishingdan himoya doim yoqiq va uni o'chirib bo'lmaydi: Telegram (777000) chatidagi login kodlari skrinshot, ekran yozuvi va translyatsiyada ko'rinmaydi; 777000 login kodini matn yoki rasm (skrinshot) orqali boshqa chatga yuborish va 777000 xabarlarini uzatish bloklanadi; zararli .mobileconfig va MDM profillari bloklanadi; 5 soniyalik bank karta qalqoni ishlaydi. Kiruvchi xavfli fayl faqat shu qurilmada zararsizlantiriladi va ogohlantirish ko'rsatiladi.",
+        ru: "Защита от фишинга всегда включена и не отключается: коды входа в чате Telegram (777000) не видны на скриншотах, записи и трансляции экрана; отправка кода 777000 текстом или фото (скриншотом) в другие чаты и пересылка сообщений 777000 блокируются; опасные .mobileconfig и MDM-профили блокируются; работает 5-секундный щит переводов по картам. Опасный входящий файл обезвреживается только на этом устройстве, с предупреждением.",
+        en: "Phishing protection is always on and cannot be switched off: login codes in the Telegram (777000) chat are blank in screenshots, screen recordings and mirroring; sending a 777000 login code to other chats as text or a photo (screenshot), and forwarding 777000 messages, is blocked; dangerous .mobileconfig and MDM profiles are blocked; the 5-second bank card guard is active. A dangerous incoming file is sanitized on this device only, with a warning.",
         lang: lang
     )))
 
@@ -359,11 +307,11 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
                 SafegramConfig.tr(uz: "Chatni ochganda ikki galochka yuborilmaydi", ru: "Собеседник не увидит, что вы прочли чат", en: "Do not send read receipts when opening chats", lang: lang),
                 cfg.hideReadSetting
             ))
-            entries.append(.autoReadOnReply(
+            entries.append(.hideOnline(
                 theme,
-                SafegramConfig.tr(uz: "Javobda o'qildi qilish", ru: "Прочтение при ответе", en: "Mark Read on Reply", lang: lang),
-                SafegramConfig.tr(uz: "Chatga javob yozganingizda xabarlar o'qildi bo'ladi", ru: "Отмечать чат прочитанным только после вашего ответа", en: "Mark chat as read only when you send a reply", lang: lang),
-                cfg.isAutoMarkReadOnReplyEnabled
+                SafegramConfig.tr(uz: "Onlayn holatini yashirish", ru: "Скрывать «в сети»", en: "Hide Online Status", lang: lang),
+                SafegramConfig.tr(uz: "Ilova ochiq bo'lsa ham suhbatdoshlarga «onlayn» ko'rinmaysiz", ru: "Собеседники не видят вас «в сети», даже когда приложение открыто", en: "Others do not see you online, even while the app is open", lang: lang),
+                cfg.hideOnlineSetting
             ))
             entries.append(.hideVoice(
                 theme,
@@ -385,9 +333,9 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
             ))
         }
         entries.append(.ghostInfo(theme, SafegramConfig.tr(
-            uz: "Sharpa rejimi faqat shu qurilmada ishlaydi: tanlangan belgilar (o'qildi, eshitildi, hikoya ko'rildi, yozmoqda) Telegram serveriga yuborilmaydi, shuning uchun suhbatdosh ularni ko'rmaydi. Hech kimga xabar berilmaydi. Yoqilganda chat sarlavhasida 👻 ko'rinadi; chat o'qilmagan bo'lib qoladi. Kerak bo'lsa, xabarni bosib turib «Hozir o'qilgan deb belgilash»ni tanlang.",
-            ru: "Режим невидимки работает только на этом устройстве: выбранные отметки (прочитано, прослушано, просмотр истории, печатает) не отправляются на сервер Telegram, поэтому собеседник их не видит. Никто не получает уведомлений. Когда режим включён, в заголовке чата виден 👻, а чат остаётся непрочитанным. При необходимости удерживайте сообщение и выберите «Отметить прочитанным сейчас».",
-            en: "Ghost Mode works on this device only: the selected signals (read, played, story viewed, typing) are not sent to Telegram's servers, so the other side does not see them. Nobody is notified. While it is on, chats show 👻 in their title and stay unread; to send a read receipt anyway, press and hold a message and choose \"Mark as Read Now\".",
+            uz: "Sharpa rejimi faqat shu qurilmada ishlaydi: tanlangan belgilar (onlayn, o'qildi, eshitildi, hikoya ko'rildi, yozmoqda) Telegram serveriga yuborilmaydi, shuning uchun suhbatdosh ularni ko'rmaydi. Hech kimga xabar berilmaydi. Yoqilganda chat sarlavhasida 👻 ko'rinadi; chat o'qilmagan bo'lib qoladi. Chatga javob yozsangiz, u doim o'qilgan bo'ladi (Telegram qoidasi). Kerak bo'lsa, xabarni bosib turib «Hozir o'qilgan deb belgilash»ni tanlang.",
+            ru: "Режим невидимки работает только на этом устройстве: выбранные отметки (в сети, прочитано, прослушано, просмотр истории, печатает) не отправляются на сервер Telegram, поэтому собеседник их не видит. Никто не получает уведомлений. Когда режим включён, в заголовке чата виден 👻, а чат остаётся непрочитанным. Когда вы отвечаете в чате, он всегда отмечается прочитанным (правило Telegram). При необходимости удерживайте сообщение и выберите «Отметить прочитанным сейчас».",
+            en: "Ghost Mode works on this device only: the selected signals (online, read, played, story viewed, typing) are not sent to Telegram's servers, so the other side does not see them. Nobody is notified. While it is on, chats show 👻 in their title and stay unread. Replying in a chat always marks it read (Telegram's rules). To send a read receipt anyway, press and hold a message and choose \"Mark as Read Now\".",
             lang: lang
         )))
     }
@@ -451,18 +399,6 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         SafegramConfig.tr(uz: "Tasodifiy ovozli yoki video xabar ketib qolishidan saqlaydi", ru: "Защищает от случайной отправки голосовых и кружков", en: "Ask before sending voice or round video messages", lang: lang),
         cfg.isConfirmVoiceVideoEnabled
     ))
-    entries.append(.voiceToText(
-        theme,
-        SafegramConfig.tr(uz: "Bepul Ovozdan-Matnga", ru: "Голос в текст (Бесплатно)", en: "Free Voice-to-Text", lang: lang),
-        SafegramConfig.tr(uz: "Ovozli xabarlarni Premiumsiz matnga aylantiradi", ru: "Расшифровка голосовых сообщений без Premium", en: "Transcribe voice messages without Premium", lang: lang),
-        cfg.isVoiceToTextEnabled
-    ))
-    entries.append(.shareProfile(
-        theme,
-        SafegramConfig.tr(uz: "Profil ma'lumotlarini yuborish", ru: "Отправлять данные профиля", en: "Share profile data", lang: lang),
-        SafegramConfig.tr(uz: "Ism, username va qurilma modeli Safegram serveriga yuboriladi. O'chiq bo'lsa faqat bildirishnoma uchun zarur ma'lumot yuboriladi.", ru: "Имя, username и модель устройства отправляются на сервер Safegram. Если выключено, отправляются только данные, необходимые для уведомлений.", en: "Your name, username and device model are sent to the Safegram server. When off, only the data required for notifications is sent.", lang: lang),
-        cfg.isShareProfileEnabled
-    ))
     entries.append(.onDeviceTranslation(
         theme,
         SafegramConfig.tr(uz: "Faqat qurilmada tarjima", ru: "Только перевод на устройстве", en: "On-Device Translation Only", lang: lang),
@@ -502,16 +438,12 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
         toggleHideVoice: { v in SafegramConfig.shared.hideVoiceReadSetting = v; bump() },
         toggleHideStories: { v in SafegramConfig.shared.hideStoriesSetting = v; bump() },
         toggleHideTyping: { v in SafegramConfig.shared.hideTypingSetting = v; bump() },
-        toggleAutoReadOnReply: { v in SafegramConfig.shared.isAutoMarkReadOnReplyEnabled = v; bump() },
+        toggleHideOnline: { v in SafegramConfig.shared.hideOnlineSetting = v; bump() },
         toggleShowId: { v in SafegramConfig.shared.isShowChatId = v; bump() },
         toggleAntiDelete: { v in SafegramConfig.shared.isAntiDeleteEnabled = v; bump() },
         toggleEditHistory: { v in SafegramConfig.shared.isEditHistoryEnabled = v; bump() },
         toggleViewOnce: { v in SafegramConfig.shared.isSaveViewOnceEnabled = v; bump() },
         toggleConfirmVoiceVideo: { v in SafegramConfig.shared.isConfirmVoiceVideoEnabled = v; bump() },
-        toggleVoiceToText: { v in SafegramConfig.shared.isVoiceToTextEnabled = v; bump() },
-        toggleShareProfile: { v in SafegramConfig.shared.isShareProfileEnabled = v; bump() },
-        toggleIosProfileShield: { v in SafegramConfig.shared.isIosProfileShieldEnabled = v; bump() },
-        toggleOtpProtection: { v in SafegramConfig.shared.isOtpProtectionEnabled = v; bump() },
         toggleOnDeviceTranslation: { v in SafegramConfig.shared.isOnDeviceTranslationOnly = v; bump() },
         clearPreservedDeleted: {
             presentSafegramClearPreservedDeleted(context: context, present: { c in presentControllerImpl?(c) }, completed: { bump() })

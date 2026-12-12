@@ -173,8 +173,8 @@ public func normalizeTranslationLanguage(_ code: String) -> String {
 }
 
 public func canTranslateChats(context: AccountContext) -> Bool {
-    if safegramUsesFreeTranslation(context: context) { // Safegram: free chat translation
-        return true
+    if !safegramTranslatesWholeChats() { // Safegram: messages are translated one at a time, never the whole chat
+        return false
     }
     let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var chatTranslationAvailable = true
@@ -193,6 +193,7 @@ public func canTranslateChats(context: AccountContext) -> Bool {
 }
 
 public func canTranslateText(context: AccountContext, text: String, showTranslate: Bool, showTranslateIfTopical: Bool = false, ignoredLanguages: [String]?) -> (canTranslate: Bool, language: String?) {
+    let showTranslate = showTranslate || safegramAlwaysShowsTranslateButton() // Safegram: Translate in every message's menu
     guard showTranslate || showTranslateIfTopical, text.count > 0 else {
         return (false, nil)
     }
@@ -329,6 +330,9 @@ private func collectInstantPageTranslationText(_ blocks: [InstantPageBlock], int
 }
 
 public func systemLanguageCodes() -> [String] {
+    if !safegramIgnoresSystemLanguages() { // Safegram: only the app language is "Do not translate" by default
+        return []
+    }
     var languages: [String] = []
     for language in Locale.preferredLanguages.prefix(2) {
         let language = language.components(separatedBy: "-").first ?? language

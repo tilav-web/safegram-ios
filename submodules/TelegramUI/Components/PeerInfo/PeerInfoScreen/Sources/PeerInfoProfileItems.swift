@@ -232,7 +232,7 @@ func infoItems(
         }
         
         if SafegramConfig.shared.isShowChatId {
-            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9950, rawIdText: "\(user.id.id._internalGetInt64Value())", profileImageRepresentations: user.profileImageRepresentations, interaction: interaction))
+            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9950, rawIdText: "\(user.id.id._internalGetInt64Value())", profileImageRepresentations: user.profileImageRepresentations, presentationData: presentationData, interaction: interaction))
         }
         if let safegramStoriesItem = safegramServiceStoriesInfoItem(id: 9952, peerId: user.id, context: context) {
             items[currentPeerInfoSection]!.append(safegramStoriesItem)
@@ -662,7 +662,7 @@ func infoItems(
         let ItemCommunity = 12
 
         if SafegramConfig.shared.isShowChatId {
-            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9951, rawIdText: "-100\(channel.id.id._internalGetInt64Value())", profileImageRepresentations: channel.profileImageRepresentations, interaction: interaction))
+            items[currentPeerInfoSection]!.append(safegramPeerIdInfoItem(id: 9951, rawIdText: "-100\(channel.id.id._internalGetInt64Value())", profileImageRepresentations: channel.profileImageRepresentations, presentationData: presentationData, interaction: interaction))
         }
         
         if let _ = data.threadData {

@@ -819,7 +819,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         guard !activeStories.isEmpty else {
             return
         }
-        let viewer = SafegramStoryViewerController(stories: activeStories, account: self.context.account)
+        let viewer = SafegramStoryViewerController(stories: activeStories, account: self.context.account, audioSession: self.context.sharedContext.mediaManager.audioSession)
         var presenter: UIViewController = self.view.window?.rootViewController ?? self
         while let presented = presenter.presentedViewController {
             presenter = presented

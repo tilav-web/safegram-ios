@@ -2490,7 +2490,7 @@ public final class ChatListNode: ListViewImpl {
             savedMessagesPeer,
             chatListViewUpdate,
             self.statePromise.get(),
-            contacts,
+            safegramRefreshingOnHiddenChatsUpdate(contacts),
             chatListFilters,
             accountIsPremium
         )

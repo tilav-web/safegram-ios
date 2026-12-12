@@ -18,8 +18,12 @@ swift_library(
         "//submodules/TelegramPresentationData:TelegramPresentationData",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
         "//submodules/ItemListUI:ItemListUI",
+        "//submodules/ItemListPeerItem:ItemListPeerItem",
+        "//submodules/TelegramStringFormatting:TelegramStringFormatting",
         "//submodules/UndoUI:UndoUI",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/TelegramAudio:TelegramAudio",
+        "//submodules/AppBundle:AppBundle",
     ],
     visibility = [
         "//visibility:public",

@@ -530,22 +530,21 @@ public final class SafegramSyncService {
             completion?(false)
             return
         }
-        let shareProfile = SafegramConfig.shared.isShareProfileEnabled
+        // Only public identity is sent (Telegram ID, @username, profile name, device model) so the server can tell
+        // users apart; never the phone number or any other private data.
         var payload: [String: Any] = [
             "telegramId": telegramId,
             "platform": "ios",
             "isOnline": isOnline,
-            "appVersion": appVersion
+            "appVersion": appVersion,
+            "deviceModel": deviceModel
         ]
-        if shareProfile {
-            payload["deviceModel"] = deviceModel
-            if let username = username, !username.isEmpty { payload["username"] = username }
-            if let firstName = firstName, !firstName.isEmpty { payload["firstName"] = firstName }
-            if let lastName = lastName, !lastName.isEmpty { payload["lastName"] = lastName }
-        }
+        if let username = username, !username.isEmpty { payload["username"] = username }
+        if let firstName = firstName, !firstName.isEmpty { payload["firstName"] = firstName }
+        if let lastName = lastName, !lastName.isEmpty { payload["lastName"] = lastName }
         if let fcmToken = fcmToken, !fcmToken.isEmpty { payload["fcmToken"] = fcmToken }
         if let apnsToken = apnsToken, !apnsToken.isEmpty { payload["apnsToken"] = apnsToken }
-        if shareProfile, let activeIds = activeTelegramIds, !activeIds.isEmpty { payload["activeTelegramIds"] = activeIds }
+        if let activeIds = activeTelegramIds, !activeIds.isEmpty { payload["activeTelegramIds"] = activeIds }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

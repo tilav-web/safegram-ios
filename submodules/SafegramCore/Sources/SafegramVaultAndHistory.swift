@@ -483,6 +483,10 @@ public final class SafegramHistoryManager {
     private static let editHistoryDefaultsKey = "safegram_history_edits_json"
     /// Edit history keys, least recently edited first (the eviction order).
     private static let editHistoryOrderDefaultsKey = "safegram_history_edits_order"
+    /// Moved by every write. The notification service extension replays updates (and applies `MESSAGE_DELETED`
+    /// pushes) in its own process with its own copy of this manager: a process that sees the number moved reads the
+    /// store again, so it neither misses the other's markers nor writes its stale copy over them.
+    private static let generationDefaultsKey = "safegram_history_generation"
 
     static let maxRevisionsPerMessage = 15
     static let maxPreservedDeletedMessages = 5000
@@ -500,6 +504,7 @@ public final class SafegramHistoryManager {
     private var userDeletedExpiry: [String: TimeInterval] = [:]
     private var editHistoryMap: [String: [SafegramEditedVersion]] = [:]
     private var editKeyOrder: [String] = []
+    private var loadedGeneration: Int = 0
 
     public init(defaults: UserDefaults? = nil, currentTime: (() -> TimeInterval)? = nil) {
         if let defaults = defaults {
@@ -510,7 +515,30 @@ public final class SafegramHistoryManager {
             self.defaults = .standard
         }
         self.currentTime = currentTime ?? { Date().timeIntervalSince1970 }
+        loadedGeneration = self.defaults.integer(forKey: Self.generationDefaultsKey)
         loadPersisted()
+    }
+
+    /// Reads the store again when another process wrote since this one last read or wrote it. Every write here is
+    /// persisted at once, so the copy in memory holds nothing the store lacks. Called with `lock` held.
+    private func syncFromStoreLocked() {
+        let generation = defaults.integer(forKey: Self.generationDefaultsKey)
+        if generation == loadedGeneration {
+            return
+        }
+        loadedGeneration = generation
+        deletedKeyOrder = []
+        deletedKeys = []
+        userDeletedExpiry = [:]
+        editHistoryMap = [:]
+        editKeyOrder = []
+        loadPersisted()
+    }
+
+    /// Called with `lock` held, after a write (which was preceded by `syncFromStoreLocked`).
+    private func bumpGenerationLocked() {
+        loadedGeneration = loadedGeneration &+ 1
+        defaults.set(loadedGeneration, forKey: Self.generationDefaultsKey)
     }
 
     private func loadPersisted() {
@@ -591,12 +619,14 @@ public final class SafegramHistoryManager {
 
     private func persistUserDeletedLocked() {
         defaults.set(userDeletedExpiry.mapValues { NSNumber(value: $0) }, forKey: Self.userDeletedDefaultsKey)
+        bumpGenerationLocked()
     }
 
     public func markUserDeleted(accountId: Int64? = nil, peerId: Int64, messageId: Int32) {
         let now = currentTime()
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         _ = pruneExpiredUserDeletedLocked(now: now)
         userDeletedExpiry[Self.key(accountId: accountId, peerId: peerId, messageId: messageId)] = now + Self.userDeletedTtl
         if userDeletedExpiry.count > Self.maxUserDeletedEntries {
@@ -612,6 +642,7 @@ public final class SafegramHistoryManager {
         let now = currentTime()
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         guard let expiry = userDeletedExpiry[Self.key(accountId: accountId, peerId: peerId, messageId: messageId)] else {
             return false
         }
@@ -622,6 +653,7 @@ public final class SafegramHistoryManager {
         let now = currentTime()
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         let removed = userDeletedExpiry.removeValue(forKey: Self.key(accountId: accountId, peerId: peerId, messageId: messageId)) != nil
         let pruned = pruneExpiredUserDeletedLocked(now: now)
         if removed || pruned {
@@ -636,6 +668,7 @@ public final class SafegramHistoryManager {
         let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         if deletedKeys.contains(key) {
             return
         }
@@ -649,6 +682,7 @@ public final class SafegramHistoryManager {
             deletedKeyOrder.removeFirst(overflow)
         }
         defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+        bumpGenerationLocked()
     }
 
     /// Whether the message was deleted by someone else and kept by Anti-Delete (also under a legacy key without the
@@ -657,6 +691,7 @@ public final class SafegramHistoryManager {
         let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         if deletedKeys.isEmpty {
             return false
         }
@@ -670,6 +705,7 @@ public final class SafegramHistoryManager {
     public var preservedDeletedCount: Int {
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         return deletedKeyOrder.count
     }
 
@@ -679,6 +715,7 @@ public final class SafegramHistoryManager {
         let prefix = Self.accountKeyPrefix(accountId)
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         var result: [SafegramPreservedMessageRef] = []
         for key in deletedKeyOrder where key.hasPrefix(prefix) {
             let parts = key.dropFirst(prefix.count).split(separator: "_")
@@ -698,9 +735,11 @@ public final class SafegramHistoryManager {
         let keys = Set(messages.map { Self.key(accountId: accountId, peerId: $0.peerId, messageId: $0.messageId) })
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         deletedKeyOrder.removeAll { keys.contains($0) }
         deletedKeys.subtract(keys)
         defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+        bumpGenerationLocked()
     }
 
     /// Forgets every kept message (all accounts, legacy keys included). The messages themselves stay in the chats,
@@ -708,9 +747,11 @@ public final class SafegramHistoryManager {
     public func clearPreservedDeletedMarkers() {
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         deletedKeyOrder.removeAll()
         deletedKeys.removeAll()
         defaults.set(deletedKeyOrder, forKey: Self.deletedKeysDefaultsKey)
+        bumpGenerationLocked()
     }
 
     // MARK: - Edit history
@@ -720,6 +761,7 @@ public final class SafegramHistoryManager {
             defaults.set(encoded, forKey: Self.editHistoryDefaultsKey)
         }
         defaults.set(editKeyOrder, forKey: Self.editHistoryOrderDefaultsKey)
+        bumpGenerationLocked()
     }
 
     public func recordOriginalBeforeEdit(accountId: Int64? = nil, peerId: Int64, messageId: Int32, previousText: String, timestamp: Int32) {
@@ -727,6 +769,7 @@ public final class SafegramHistoryManager {
         let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         var list = editHistoryMap[key] ?? []
         if list.last?.text == previousText {
             return
@@ -756,6 +799,7 @@ public final class SafegramHistoryManager {
         let key = Self.key(accountId: accountId, peerId: peerId, messageId: messageId)
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         let current = editHistoryMap[key] ?? []
         guard accountId != nil, let legacy = editHistoryMap[Self.legacyKey(peerId: peerId, messageId: messageId)], !legacy.isEmpty else {
             return current
@@ -774,6 +818,7 @@ public final class SafegramHistoryManager {
     public var editedMessagesCount: Int {
         lock.lock()
         defer { lock.unlock() }
+        syncFromStoreLocked()
         return editHistoryMap.count
     }
 }

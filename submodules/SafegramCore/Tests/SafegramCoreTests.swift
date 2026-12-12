@@ -400,6 +400,34 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertFalse(SafegramHistoryManager(defaults: ud).isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
     }
 
+    func testHistoryManagerSeesMarkersWrittenByAnotherProcess() {
+        // Two managers over one store stand for the app and the notification service extension.
+        let ud = UserDefaults(suiteName: "org.safegram.tilav.histtest.\(UUID().uuidString)")!
+        let app = SafegramHistoryManager(defaults: ud)
+        let wasAntiDelete = SafegramConfig.shared.isAntiDeleteEnabled
+        let wasEditHistory = SafegramConfig.shared.isEditHistoryEnabled
+        SafegramConfig.shared.isAntiDeleteEnabled = true
+        SafegramConfig.shared.isEditHistoryEnabled = true
+        defer {
+            SafegramConfig.shared.isAntiDeleteEnabled = wasAntiDelete
+            SafegramConfig.shared.isEditHistoryEnabled = wasEditHistory
+        }
+        app.recordOriginalBeforeEdit(accountId: 5, peerId: 1001, messageId: 77, previousText: "first", timestamp: 10)
+        XCTAssertFalse(app.isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
+
+        let fileExtension = SafegramHistoryManager(defaults: ud)
+        fileExtension.markMessageDeletedLocally(accountId: 5, peerId: 1001, messageId: 77)
+
+        // The app sees the extension's marker, and the edit history it wrote before is still there.
+        XCTAssertTrue(app.isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
+        XCTAssertEqual(app.getEditHistory(accountId: 5, peerId: 1001, messageId: 77).map(\.text), ["first"])
+
+        // A later write by the app keeps the extension's marker.
+        app.markMessageDeletedLocally(accountId: 5, peerId: 1001, messageId: 78)
+        XCTAssertTrue(SafegramHistoryManager(defaults: ud).isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 77))
+        XCTAssertTrue(fileExtension.isMessagePreservedAfterDelete(accountId: 5, peerId: 1001, messageId: 78))
+    }
+
     func testPhotoLensEntitiesAndSmartBlurPiiDetection() {
         let lines = [
             "Karta: 9860 1901 1066 7697",
@@ -561,7 +589,6 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertFalse(cfg.isEditHistoryEnabled)
         XCTAssertFalse(cfg.isSaveViewOnceEnabled)
         XCTAssertFalse(cfg.isGhostModeEnabled)
-        XCTAssertFalse(cfg.isShareProfileEnabled)
         XCTAssertTrue(cfg.isOtpProtectionEnabled)
         XCTAssertTrue(cfg.isMagicBytesScanEnabled)
 
@@ -577,13 +604,17 @@ final class SafegramCoreTests: XCTestCase {
         // Enabling ghost mode also activates it; hide-read defaults to on
         XCTAssertEqual(cfg.isGhostModeActive, allowed)
         XCTAssertEqual(cfg.isHideRead, allowed)
+        XCTAssertEqual(cfg.isHideOnline, allowed)
 
         cfg.isGhostModeActive = false
         XCTAssertFalse(cfg.isHideRead)
 
-        // Non-gated settings are unaffected
-        cfg.isOtpProtectionEnabled = false
-        XCTAssertFalse(cfg.isOtpProtectionEnabled)
+        // Anti-phishing shields are always on and cannot be switched off
+        XCTAssertTrue(cfg.isIosProfileShieldEnabled)
+        XCTAssertTrue(cfg.isOtpProtectionEnabled)
+        XCTAssertTrue(cfg.isAutoMarkReadOnReplyEnabled)
+        // Ghost Mode hides online by default; off when Ghost Mode is not active
+        XCTAssertFalse(cfg.isHideOnline)
     }
 }
 

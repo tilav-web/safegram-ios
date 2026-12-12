@@ -3,11 +3,23 @@ import UIKit
 import AVFoundation
 import SwiftSignalKit
 import TelegramCore
+import TelegramAudio
+import AppBundle
 import SafegramCore
+
+/// The author shown for every Safegram service story (strip, viewer), whatever channel the server took it from.
+let safegramServiceStoriesAuthorName = "Safegram"
 
 public final class SafegramStoryViewerController: UIViewController {
     private let stories: [SafegramStoryItem]
     private let account: Account?
+    /// Telegram's shared audio session (`context.sharedContext.mediaManager.audioSession`). A raw AVPlayer plays
+    /// silently under the app's default (ambient) category with the ringer switch on silent, so an unmuted video
+    /// pushes a `.play` holder; nil only plays without managing the session.
+    private let audioSession: ManagedAudioSession?
+    private let audioSessionDisposable = MetaDisposable()
+    private var hasAudioSession: Bool = false
+    private var audioSessionGeneration: Int = 0
     private var currentIndex: Int = 0
     private var isPaused: Bool = false
     private var isMuted: Bool = false
@@ -37,6 +49,7 @@ public final class SafegramStoryViewerController: UIViewController {
     private var progressBars: [UIProgressView] = []
 
     private let avatarBadge = UILabel()
+    private let avatarImageView = UIImageView()
     private let titleLabel = UILabel()
     private let muteButton = UIButton(type: .system)
     private let closeButton = UIButton(type: .system)
@@ -45,9 +58,10 @@ public final class SafegramStoryViewerController: UIViewController {
     private let ctaButton = UIButton(type: .system)
     private let likeButton = UIButton(type: .system)
 
-    public init(stories: [SafegramStoryItem], account: Account? = nil, initialIndex: Int = 0) {
+    public init(stories: [SafegramStoryItem], account: Account? = nil, audioSession: ManagedAudioSession? = nil, initialIndex: Int = 0) {
         self.stories = stories
         self.account = account
+        self.audioSession = audioSession
         self.currentIndex = max(0, min(initialIndex, max(0, stories.count - 1)))
         super.init(nibName: nil, bundle: nil)
         self.modalPresentationStyle = .overFullScreen
@@ -81,11 +95,51 @@ public final class SafegramStoryViewerController: UIViewController {
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         self.stopPlayback()
+        self.releaseAudioSession()
         NotificationCenter.default.post(name: .safegramStoriesUpdated, object: nil)
     }
 
     deinit {
         self.stopPlayback()
+        self.audioSessionDisposable.dispose()
+    }
+
+    /// Takes Telegram's audio session for playback (`.playback` category: audible with the ringer switch on silent).
+    /// Held across stories while the viewer is open and the sound is on; released when muted or closed.
+    private func acquireAudioSessionIfNeeded() {
+        guard !self.isMuted, !self.hasAudioSession, let audioSession = self.audioSession else {
+            return
+        }
+        self.hasAudioSession = true
+        self.audioSessionGeneration += 1
+        let generation = self.audioSessionGeneration
+        self.audioSessionDisposable.set(audioSession.push(audioSessionType: .play(mixWithOthers: false), activate: { [weak self] _ in
+            Queue.mainQueue().async {
+                guard let self, self.hasAudioSession, self.audioSessionGeneration == generation, let player = self.player else {
+                    return
+                }
+                // Re-apply after the category change, so a player started before the activation is heard.
+                player.isMuted = self.isMuted
+                if !self.isPaused {
+                    player.play()
+                }
+            }
+        }, deactivate: { [weak self] _ in
+            Queue.mainQueue().async {
+                // Another holder took the session: push again on the next unmuted video.
+                guard let self, self.audioSessionGeneration == generation else {
+                    return
+                }
+                self.hasAudioSession = false
+            }
+            return .complete()
+        }))
+    }
+
+    private func releaseAudioSession() {
+        self.hasAudioSession = false
+        self.audioSessionGeneration += 1
+        self.audioSessionDisposable.set(nil)
     }
 
     private func setupUI() {
@@ -155,6 +209,15 @@ public final class SafegramStoryViewerController: UIViewController {
         self.avatarBadge.layer.cornerRadius = 18.0
         self.avatarBadge.clipsToBounds = true
         self.view.addSubview(self.avatarBadge)
+
+        // The 888000 chat's avatar (AvatarNode's `.safegramServiceIcon`); the "S" badge stays under it as a fallback.
+        self.avatarImageView.translatesAutoresizingMaskIntoConstraints = false
+        self.avatarImageView.image = UIImage(bundleImageName: "Safegram/ServiceAvatar")
+        self.avatarImageView.contentMode = .scaleAspectFill
+        self.avatarImageView.layer.cornerRadius = 18.0
+        self.avatarImageView.clipsToBounds = true
+        self.avatarImageView.isHidden = self.avatarImageView.image == nil
+        self.view.addSubview(self.avatarImageView)
 
         self.titleLabel.translatesAutoresizingMaskIntoConstraints = false
         self.titleLabel.textColor = .white
@@ -233,6 +296,11 @@ public final class SafegramStoryViewerController: UIViewController {
             self.avatarBadge.widthAnchor.constraint(equalToConstant: 36.0),
             self.avatarBadge.heightAnchor.constraint(equalToConstant: 36.0),
 
+            self.avatarImageView.topAnchor.constraint(equalTo: self.avatarBadge.topAnchor),
+            self.avatarImageView.bottomAnchor.constraint(equalTo: self.avatarBadge.bottomAnchor),
+            self.avatarImageView.leadingAnchor.constraint(equalTo: self.avatarBadge.leadingAnchor),
+            self.avatarImageView.trailingAnchor.constraint(equalTo: self.avatarBadge.trailingAnchor),
+
             self.titleLabel.centerYAnchor.constraint(equalTo: self.avatarBadge.centerYAnchor),
             self.titleLabel.leadingAnchor.constraint(equalTo: self.avatarBadge.trailingAnchor, constant: 10.0),
             self.titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: self.muteButton.leadingAnchor, constant: -8.0),
@@ -309,7 +377,7 @@ public final class SafegramStoryViewerController: UIViewController {
         self.textOnlyScrollView.isHidden = false
         let text = (story.caption?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
             ? story.caption!
-            : (story.channelTitle.isEmpty ? "Safegram" : story.channelTitle)
+            : safegramServiceStoriesAuthorName
         self.textOnlyLabel.text = text
     }
 
@@ -371,6 +439,7 @@ public final class SafegramStoryViewerController: UIViewController {
         self.playerLayer = layer
         self.muteButton.isHidden = false
         self.updateMuteButton()
+        self.acquireAudioSessionIfNeeded()
         avPlayer.play()
         self.spinner.stopAnimating()
     }
@@ -385,6 +454,12 @@ public final class SafegramStoryViewerController: UIViewController {
         self.isMuted.toggle()
         self.player?.isMuted = self.isMuted
         self.updateMuteButton()
+        if self.isMuted {
+            // Let other apps' audio resume while the stories are muted.
+            self.releaseAudioSession()
+        } else if self.player != nil {
+            self.acquireAudioSessionIfNeeded()
+        }
     }
 
     private func showStory(at index: Int) {
@@ -400,7 +475,8 @@ public final class SafegramStoryViewerController: UIViewController {
             bar.progress = i < index ? 1.0 : 0.0
         }
 
-        self.titleLabel.text = story.channelTitle.isEmpty ? "Safegram" : story.channelTitle
+        // Not the source channel's title (`channelTitle`, e.g. the Telegram channel the post came from).
+        self.titleLabel.text = safegramServiceStoriesAuthorName
         self.captionLabel.text = story.caption
         self.captionLabel.isHidden = (story.caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 

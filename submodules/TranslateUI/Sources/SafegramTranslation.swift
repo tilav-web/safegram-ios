@@ -26,6 +26,29 @@ public func safegramTranslationAllowed(isPremium: Bool) -> Bool {
     return isPremium || safegramFreeTranslationEnabled()
 }
 
+/// Whether a whole chat can be translated (the translation bar over a chat or channel, "Translate Chat" in the
+/// profile, translated rendering of every message). Never in Safegram, for every account: a message or post is
+/// translated on its own, by pressing and holding it and choosing Translate (`canTranslateText`).
+public func safegramTranslatesWholeChats() -> Bool {
+    return false
+}
+
+/// Whether a message's or post's press-and-hold menu always offers Translate, whatever Settings ▸ Language ▸ "Show
+/// Translate Button" says (upstream's default for it is off). Always, since whole chats are not translated.
+public func safegramAlwaysShowsTranslateButton() -> Bool {
+    return true
+}
+
+/// Whether the device's languages (`systemLanguageCodes`) join the app language in the default "Do not translate"
+/// list, as upstream. Not while the free translation is on: as Safegram Android (`RestrictedLanguagesSelectActivity`'s
+/// default is the app language alone), only the app language is ignored. iOS has no Uzbek system language, so an Uzbek
+/// user's device is in Russian or English, and upstream's default hid the chat translation bar (and the per-message
+/// Translate) in exactly the Russian and English channels and chats. Only the default changes: a "Do not translate"
+/// list the user already saved is kept as is.
+public func safegramIgnoresSystemLanguages() -> Bool {
+    return !safegramFreeTranslationEnabled()
+}
+
 /// `translateMessageIds` for an account that `safegramUsesFreeTranslation`: stores the translations as Telegram's
 /// own (`TranslationMessageAttribute`). Apple's on-device translation is used first when the pair's models are already
 /// installed (no network), and only it with "On-device translation only" (`SafegramConfig.isOnDeviceTranslationOnly`).

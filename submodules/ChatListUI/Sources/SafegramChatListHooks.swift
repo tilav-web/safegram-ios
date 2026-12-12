@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Display
+import SwiftSignalKit
 import TelegramCore
 import SafegramCore
 import SafegramUI
@@ -89,4 +90,16 @@ func safegramChatListTabBarMenuItems(context: AccountContext, presentationData: 
             })
         }))
     ]
+}
+
+/// Both chat list screens leave hidden (vault) chats out of their entries (`ChatListNodeEntries.swift`), which they
+/// recompute only when one of their inputs emits. Wrapping one input (the contacts signal) in this re-emits its latest
+/// value on every `.safegramHiddenChatsUpdated`, so hiding or unhiding a chat (the chat's context menu, the vault's
+/// "Unhide", "Unhide All") re-filters the open lists at once. Used by `ChatListNode` and chat list v2's
+/// `ChatListV2PageData`.
+public func safegramRefreshingOnHiddenChatsUpdate<T>(_ signal: Signal<T, NoError>) -> Signal<T, NoError> {
+    return combineLatest(signal, safegramHiddenChatsUpdates())
+    |> map { value, _ -> T in
+        return value
+    }
 }

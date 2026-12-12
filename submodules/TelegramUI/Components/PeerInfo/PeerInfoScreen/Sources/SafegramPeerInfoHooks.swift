@@ -2,6 +2,8 @@ import Foundation
 import UIKit
 import TelegramCore
 import AccountContext
+import TelegramPresentationData
+import UndoUI
 import SafegramCore
 import SafegramUI
 
@@ -9,8 +11,8 @@ import SafegramUI
 // (see ios/SAFEGRAM_HOOKS.md).
 
 /// The "ID" row Show Chat ID adds to a user's or channel's profile: the raw id with the photo's datacenter
-/// (" • DCn") when known; a tap copies the raw id.
-func safegramPeerIdInfoItem(id: AnyHashable, rawIdText: String, profileImageRepresentations: [TelegramMediaImageRepresentation], interaction: PeerInfoInteraction) -> PeerInfoScreenLabeledValueItem {
+/// (" • DCn") when known; a tap copies the raw id and says so with a "Copied" toast.
+func safegramPeerIdInfoItem(id: AnyHashable, rawIdText: String, profileImageRepresentations: [TelegramMediaImageRepresentation], presentationData: PresentationData, interaction: PeerInfoInteraction) -> PeerInfoScreenLabeledValueItem {
     let dcSuffix: String
     if let rep = profileImageRepresentations.first, let res = rep.resource as? CloudPeerPhotoSizeMediaResource {
         dcSuffix = " • DC\(res.datacenterId)"
@@ -24,6 +26,8 @@ func safegramPeerIdInfoItem(id: AnyHashable, rawIdText: String, profileImageRepr
         textColor: .primary,
         action: { _, _ in
             UIPasteboard.general.string = rawIdText
+            let text = SafegramConfig.tr(uz: "ID nusxalandi", ru: "ID скопирован", en: "ID copied", lang: presentationData.strings.baseLanguageCode)
+            interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: text), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
         },
         longTapAction: nil,
         contextAction: nil,

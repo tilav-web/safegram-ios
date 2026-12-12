@@ -157,8 +157,10 @@ public enum ChatInputDictationModels {
     }
 
     /// The `speech_to_text` app config key (the guide's §2.1): `enabled` (absent too), `premium`, `disabled`.
+    /// Safegram: on-device speech (dictation while recording, voice/video message transcription) is free, so a
+    /// `premium` value counts as everyone's; only `disabled` (and the killswitch, checked by the callers) turns it off.
     public static func speechToTextAllows(context: AccountContext) -> Bool {
-        return SpeechToTextGate(appConfigValue: context.getAppConfigValue(SpeechToTextGate.appConfigKey)).allows(isPremium: context.isPremium)
+        return SpeechToTextGate(appConfigValue: context.getAppConfigValue(SpeechToTextGate.appConfigKey)).allows(isPremium: true)
     }
 
     /// Whether on-device speech is there at all (the guide: an empty list means none): the list, the `speech_to_text`

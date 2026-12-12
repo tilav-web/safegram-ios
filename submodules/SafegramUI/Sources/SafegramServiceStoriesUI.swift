@@ -3,6 +3,7 @@ import UIKit
 import Display
 import TelegramCore
 import AccountContext
+import TelegramAudio
 import SafegramCore
 
 // The Safegram service chat's (888000) stories outside the chat list's story strip: the ring on its avatar (chat
@@ -38,6 +39,7 @@ public func presentSafegramServiceStories(context: AccountContext, from source: 
     let viewer = SafegramStoryViewerController(
         stories: stories,
         account: context.account,
+        audioSession: context.sharedContext.mediaManager.audioSession,
         initialIndex: SafegramSyncService.shared.firstUnseenStoryIndex(in: stories)
     )
     presenter.present(viewer, animated: true, completion: nil)
@@ -49,7 +51,7 @@ public func presentSafegramStoryHistory(context: AccountContext, from source: UI
     guard let presenter = safegramTopPresenter(source: source, context: context) else {
         return
     }
-    let controller = SafegramStoryHistoryController(account: context.account)
+    let controller = SafegramStoryHistoryController(account: context.account, audioSession: context.sharedContext.mediaManager.audioSession)
     let navigationController = UINavigationController(rootViewController: controller)
     navigationController.modalPresentationStyle = .pageSheet
     presenter.present(navigationController, animated: true, completion: nil)
@@ -60,6 +62,7 @@ final class SafegramStoryHistoryController: UITableViewController {
     private static let cellId = "SafegramStoryHistoryCell"
 
     private let account: Account
+    private let audioSession: ManagedAudioSession
     private var stories: [SafegramStoryItem] = []
     private var isLoading = false
     private var hasMore = true
@@ -73,8 +76,9 @@ final class SafegramStoryHistoryController: UITableViewController {
         return formatter
     }()
 
-    init(account: Account) {
+    init(account: Account, audioSession: ManagedAudioSession) {
         self.account = account
+        self.audioSession = audioSession
         super.init(style: .insetGrouped)
     }
 
@@ -235,7 +239,7 @@ final class SafegramStoryHistoryController: UITableViewController {
         guard indexPath.row < self.stories.count else {
             return
         }
-        let viewer = SafegramStoryViewerController(stories: [self.stories[indexPath.row]], account: self.account)
+        let viewer = SafegramStoryViewerController(stories: [self.stories[indexPath.row]], account: self.account, audioSession: self.audioSession)
         self.present(viewer, animated: true, completion: nil)
     }
 }

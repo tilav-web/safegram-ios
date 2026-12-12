@@ -348,7 +348,7 @@ final class ChatListV2PageData {
         } else {
             contacts = .single([])
         }
-        let extras = combineLatest(sideListParentPeer, displayArchiveIntro, contacts)
+        let extras = combineLatest(sideListParentPeer, displayArchiveIntro, safegramRefreshingOnHiddenChatsUpdate(contacts))
 
         let animationHistory = ChatListV2AnimationHistory()
         let rowRefresh = ChatListV2RowRefresh<ChatListV2RowRefreshInputs>()

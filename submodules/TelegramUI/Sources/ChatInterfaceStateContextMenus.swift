@@ -1857,28 +1857,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     action: { _, f in
                         f(.default)
                         let vc = makeSafegramEditHistoryController(context: context, currentText: message.text, history: editHistory)
-                        controllerInteraction.presentGlobalOverlayController(vc, nil)
-                    }
-                )))
-            }
-            if let imageMedia = message.media.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage,
-               let rep = imageMedia.representations.last {
-                actions.append(.action(ContextMenuActionItem(
-                    text: SafegramConfig.tr(uz: "🔍 Safegram Photo Lens / Smart Blur", ru: "🔍 Safegram Photo Lens / Smart Blur", en: "🔍 Safegram Photo Lens / Smart Blur", lang: lang),
-                    icon: { theme in
-                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Search"), color: theme.actionSheet.primaryTextColor)
-                    },
-                    action: { _, f in
-                        f(.default)
-                        let _ = (context.engine.resources.data(resource: EngineMediaResource(rep.resource), attemptSynchronously: true)
-                        |> take(1)
-                        |> deliverOnMainQueue).start(next: { resourceData in
-                            guard resourceData.isComplete, let imgData = resourceData.read() else {
-                                return
-                            }
-                            let lensVc = makeSafegramPhotoLensController(context: context, imageData: imgData)
-                            controllerInteraction.presentGlobalOverlayController(lensVc, nil)
-                        })
+                        controllerInteraction.presentController(vc, nil)
                     }
                 )))
             }
