@@ -76,9 +76,13 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+          # One cache per build target: App Store builds compile every Swift file with -DSAFEGRAM_APPSTORE_SAFE, so a
+          # Sideloadly build's cache gives them almost no hits (and the other way round). GitHub looks in this branch
+          # first, then in main. bazel-full- is the shared key older runs saved: any warm cache beats a cold build.
+          key: bazel-${{ github.event.inputs.build_target }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
           restore-keys: |
-            bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-
+            bazel-${{ github.event.inputs.build_target }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-
+            bazel-${{ github.event.inputs.build_target }}-${{ runner.os }}-${{ runner.arch }}-
             bazel-full-${{ runner.os }}-${{ runner.arch }}-
             bazel-safegram-ios-${{ runner.os }}-${{ runner.arch }}-
 
@@ -253,7 +257,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/telegram-bazel-cache
-          key: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+          key: bazel-${{ github.event.inputs.build_target }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
 
       - name: Save Bazel disk cache (Fast Tests)
         if: ${{ success() && (github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only') }}
@@ -262,24 +266,28 @@ jobs:
           path: ~/telegram-bazel-cache
           key: bazel-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
 
-      # The repository's cache storage holds 10 GB and each full Bazel cache is ~5 GB: keep only the newest full cache
-      # of this runner's architecture (just saved) and drop the rest, so GitHub never evicts the one the next build needs.
+      # The repository's cache storage holds 10 GB and a full Bazel cache is 2.5-5 GB. Once this run has saved its cache,
+      # drop the older caches of the same build target on the same branch only: another branch's (main's above all,
+      # the one every branch falls back to) is never touched, since main cannot read a branch's cache.
       - name: Prune old Bazel disk caches
         if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP_KEY: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+          KEY_PREFIX: bazel-${{ github.event.inputs.build_target }}-
+          KEEP_KEY: bazel-${{ github.event.inputs.build_target }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
         run: |
-          FULL_KEYS=$(gh cache list --repo "$GITHUB_REPOSITORY" --key bazel-full- --limit 100 --json key --jq '.[].key')
-          if ! printf '%s\n' "$FULL_KEYS" | grep -qxF "$KEEP_KEY"; then
-            echo "This run saved no full cache; keeping the old ones."
+          list_keys() { gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$1" --limit 100 --json key --jq '.[].key'; }
+          TARGET_KEYS=$(list_keys "$KEY_PREFIX")
+          if ! printf '%s\n' "$TARGET_KEYS" | grep -qxF "$KEEP_KEY"; then
+            echo "This run saved no cache; keeping the old ones."
             exit 0
           fi
-          printf '%s\n' "$FULL_KEYS" | while read -r key; do
-            if [ "$key" != "$KEEP_KEY" ]; then
+          # Older caches of this target, and the shared bazel-full- caches older runs saved, on this branch
+          { printf '%s\n' "$TARGET_KEYS"; list_keys bazel-full-; } | while read -r key; do
+            if [ -n "$key" ] && [ "$key" != "$KEEP_KEY" ]; then
               gh cache delete "$key" --repo "$GITHUB_REPOSITORY" || true
             fi
           done
-          gh cache list --repo "$GITHUB_REPOSITORY" --key bazel-tests- --limit 100 --json key --jq '.[5:][].key' | while read -r key; do
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key bazel-tests- --limit 100 --json key --jq '.[5:][].key' | while read -r key; do
             gh cache delete "$key" --repo "$GITHUB_REPOSITORY" || true
           done
