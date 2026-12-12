@@ -143,8 +143,15 @@ final class SafegramBankManagerTests: XCTestCase {
 final class SafegramFileShieldTests: XCTestCase {
     private let shield = SafegramFileShield()
 
-    private func zipData(_ text: String) -> Data {
-        return Data([0x50, 0x4B, 0x03, 0x04]) + Data(text.utf8)
+    /// A zip local file header for one entry named `name`, followed by an "UT" (extended timestamp) extra field
+    /// as Info-ZIP and macOS write it, then a few bytes of content.
+    private func zipData(_ name: String) -> Data {
+        let nameBytes = [UInt8](name.utf8)
+        let extra: [UInt8] = [0x55, 0x54, 0x05, 0x00, 0x03, 0x10, 0x20, 0x30, 0x40]
+        var header: [UInt8] = [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x08, 0x00]
+        header += [UInt8](repeating: 0, count: 16) // time, date, crc, sizes
+        header += [UInt8(nameBytes.count & 0xFF), UInt8(nameBytes.count >> 8), UInt8(extra.count), 0x00]
+        return Data(header + nameBytes + extra + [UInt8]("content".utf8))
     }
 
     func testSha256KnownVectors() {
@@ -266,9 +273,27 @@ final class SafegramFileShieldTests: XCTestCase {
         XCTAssertEqual(shield.inspectFile(fileName: nil), .clean)
     }
 
-    func testKnownFalsePositiveIpaSubstringInsideZip() throws {
-        try XCTSkipIf(true, "Known false positive (stage 4): '.ipa' also matches 'home.ipad.png' inside a zip")
+    func testIpaInsideZipIsReadFromTheEntryName() {
         XCTAssertEqual(shield.inspectFile(fileName: "a.zip", fileDataPrefix: zipData("home.ipad.png")), .clean)
+        // The extra field right after the name ("UT...") must not hide the extension
+        XCTAssertEqual(shield.inspectFile(fileName: "a.zip", fileDataPrefix: zipData("Bank.ipa")).threatTitle, "Hazardous Archive (.ipa)")
+        XCTAssertEqual(shield.inspectFile(fileName: "a.zip", fileDataPrefix: zipData("dir/VPN.MobileConfig")).threatTitle, "Hazardous Archive (.mobileconfig)")
+    }
+
+    func testZipEntryNamesFromLocalAndCentralHeaders() {
+        XCTAssertEqual(SafegramFileShield.zipEntryNames(zipData("a/b.txt")), ["a/b.txt"])
+        var central: [UInt8] = [0x50, 0x4B, 0x01, 0x02] + [UInt8](repeating: 0, count: 24)
+        central += [0x05, 0x00] + [UInt8](repeating: 0, count: 16) + [UInt8]("x.ipa".utf8)
+        XCTAssertEqual(SafegramFileShield.zipEntryNames(Data(central)), ["x.ipa"])
+        XCTAssertEqual(SafegramFileShield.zipEntryNames(Data([0x50, 0x4B, 0x03, 0x04, 0xFF])), [])
+        XCTAssertEqual(SafegramFileShield.zipEntryNames(Data()), [])
+    }
+
+    func testPlaceholderHashesAreNotRules() {
+        for hash in ["a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0",
+                     "c8f7d6e5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7"] {
+            XCTAssertEqual(shield.inspectFile(fileName: "a.bin", fileDataPrefix: Data([1, 2, 3]), fullFileHashHex: hash), .clean, hash)
+        }
     }
 }
 
@@ -354,20 +379,37 @@ final class SafegramUrlShieldTests: XCTestCase {
         XCTAssertEqual(urls, ["https://my.gov.uz"])
     }
 
-    func testKnownFalsePositiveForBrandSubstrings() throws {
-        try XCTSkipIf(true, "Known false positive (stage 4): brand matching is a substring check, so clickup.com reads as Click and payments as Payme")
+    func testShortBrandsInsideOrdinaryWordsAreSafe() {
         XCTAssertEqual(reason("https://app.clickup.com"), "SAFE")
         XCTAssertEqual(reason("https://gov-payments.example"), "SAFE")
+        XCTAssertEqual(reason("https://clicker-game.example"), "SAFE")
     }
 
-    func testKnownBypassWithCapitalI() throws {
-        try XCTSkipIf(true, "Known bypass (stage 4): 'cIick' lowercases to 'ciick'; the skeleton maps no i->l")
-        XCTAssertTrue(links.inspectUrl("https://cIick.uz").isDangerous)
+    func testShortBrandsStandingAloneAreCaught() {
+        XCTAssertEqual(reason("https://click-uz.example"), "BRAND_PHISHING_CLICK")
+        XCTAssertEqual(reason("https://bonus.payme.example"), "BRAND_PHISHING_PAYME")
+        XCTAssertEqual(reason("https://mygov-uz.example"), "BRAND_PHISHING_MYGOV")
+        // Long brands still match inside a word
+        XCTAssertEqual(reason("https://myuzumbankbonus.example"), "BRAND_PHISHING_UZUMBANK")
     }
 
-    func testKnownBypassWithIntegerIp() throws {
-        try XCTSkipIf(true, "Known bypass (stage 4): an IPv4 address written as one integer is not a raw-IP host")
-        XCTAssertTrue(links.inspectUrl("http://3232235777/").isDangerous)
+    func testLookalikeLettersAreFolded() {
+        XCTAssertEqual(reason("https://cIick.uz"), "BRAND_PHISHING_CLICK")
+        XCTAssertEqual(reason("https://telegrarn.org"), "BRAND_PHISHING_TELEGRAM")
+        XCTAssertEqual(SafegramLinkSecurity.skeletonizeHomoglyphs("cIick"), SafegramLinkSecurity.skeletonizeHomoglyphs("click"))
+        XCTAssertEqual(SafegramLinkSecurity.skeletonizeHomoglyphs("payrne"), "payme")
+    }
+
+    func testNumericHostsInEveryFormAreRawIps() {
+        XCTAssertEqual(reason("http://3232235777/"), "RAW_IP_HOST")
+        XCTAssertEqual(reason("http://0xc0a80101/"), "RAW_IP_HOST")
+        XCTAssertEqual(reason("http://0300.0250.1.1/"), "RAW_IP_HOST")
+        XCTAssertEqual(reason("http://[2001:db8::1]/login"), "RAW_IP_HOST")
+        XCTAssertTrue(SafegramLinkSecurity.isRawIpHost("10.0.0.1."))
+        XCTAssertFalse(SafegramLinkSecurity.isRawIpHost("1.2.3.4.5"))
+        XCTAssertFalse(SafegramLinkSecurity.isRawIpHost("365.uz"))
+        XCTAssertFalse(SafegramLinkSecurity.isRawIpHost("0xcafe.example"))
+        XCTAssertFalse(SafegramLinkSecurity.isRawIpHost(""))
     }
 }
 

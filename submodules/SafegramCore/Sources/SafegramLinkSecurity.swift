@@ -56,10 +56,6 @@ public final class SafegramLinkSecurity {
         "we detected a login", "akkauntingizga kirildi", "logged into your account"
     ]
 
-    private static let ipv4HostRegex = try! NSRegularExpression(
-        pattern: "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
-        options: []
-    )
 
     private static let base64TokenRegex = try! NSRegularExpression(
         pattern: "(?<![A-Za-z0-9+/\\-_])[A-Za-z0-9+/\\-_]{6,40}={0,2}(?![A-Za-z0-9+/\\-_])",
@@ -429,8 +425,7 @@ public final class SafegramLinkSecurity {
         }
 
         // 2. Raw IPv4 Phishing Server
-        let hostRange = NSRange(host.startIndex..<host.endIndex, in: host)
-        if Self.ipv4HostRegex.firstMatch(in: host, options: [], range: hostRange) != nil {
+        if Self.isRawIpHost(host) {
             return SafegramUrlVerdict(
                 isDangerous: true,
                 isHighRisk: true,
@@ -461,12 +456,11 @@ public final class SafegramLinkSecurity {
         }
 
         // 4. Protected Uzbek Banking / OpenBudget / Telegram Brand Impersonation
-        let normalizedSkeleton = Self.skeletonizeHomoglyphs(host)
         for entry in Self.protectedBrands {
             let isOfficial = entry.officialDomains.contains { official in
                 host == official || host.hasSuffix("." + official)
             }
-            if !isOfficial && (host.contains(entry.brand) || normalizedSkeleton.contains(entry.brand)) {
+            if !isOfficial && Self.hostImpersonatesBrand(host, brand: entry.brand) {
                 return SafegramUrlVerdict(
                     isDangerous: true,
                     isHighRisk: true,
@@ -539,12 +533,61 @@ public final class SafegramLinkSecurity {
         }.resume()
     }
 
-    private static func skeletonizeHomoglyphs(_ input: String) -> String {
+    /// Folds lookalikes to one letter, in hosts and brands alike: "rn" reads as "m", and i, l, 1 and | all as "l"
+    /// (so "cIick", "c1ick" and "click" share one skeleton).
+    static func skeletonizeHomoglyphs(_ input: String) -> String {
         let map: [Character: Character] = [
-            "0": "o", "1": "l", "3": "e", "5": "s",
-            "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "к": "k"
+            "0": "o", "1": "l", "i": "l", "|": "l", "3": "e", "5": "s",
+            "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "l", "к": "k"
         ]
-        return String(input.map { map[$0] ?? $0 })
+        let folded = input.lowercased().replacingOccurrences(of: "rn", with: "m")
+        return String(folded.map { map[$0] ?? $0 })
+    }
+
+    /// Short brands that are also parts of ordinary words ("clickup", "payments") must stand alone between
+    /// non-letters; longer ones are distinctive enough to match anywhere in the host.
+    private static let boundaryOnlyBrands: Set<String> = ["click", "payme", "mygov"]
+
+    static func hostImpersonatesBrand(_ host: String, brand: String) -> Bool {
+        let hostSkeleton = skeletonizeHomoglyphs(host)
+        let brandSkeleton = skeletonizeHomoglyphs(brand)
+        guard boundaryOnlyBrands.contains(brand) else {
+            return hostSkeleton.contains(brandSkeleton)
+        }
+        var searchStart = hostSkeleton.startIndex
+        while let found = hostSkeleton.range(of: brandSkeleton, range: searchStart..<hostSkeleton.endIndex) {
+            let letterBefore = found.lowerBound > hostSkeleton.startIndex && hostSkeleton[hostSkeleton.index(before: found.lowerBound)].isLetter
+            let letterAfter = found.upperBound < hostSkeleton.endIndex && hostSkeleton[found.upperBound].isLetter
+            if !letterBefore && !letterAfter {
+                return true
+            }
+            searchStart = hostSkeleton.index(after: found.lowerBound)
+        }
+        return false
+    }
+
+    /// A numeric host in any form a browser accepts: dotted, a single integer, hex or octal parts, or IPv6.
+    static func isRawIpHost(_ host: String) -> Bool {
+        var lower = host.lowercased()
+        if lower.hasPrefix("[") && lower.hasSuffix("]") {
+            lower = String(lower.dropFirst().dropLast())
+        }
+        if lower.contains(":") {
+            return true // only an IPv6 literal has a colon in the host
+        }
+        if lower.hasSuffix(".") {
+            lower = String(lower.dropLast())
+        }
+        let parts = lower.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.count <= 4 else { return false }
+        return parts.allSatisfy { part in
+            guard !part.isEmpty else { return false }
+            if part.hasPrefix("0x") {
+                let digits = part.dropFirst(2)
+                return !digits.isEmpty && digits.allSatisfy { $0.isHexDigit }
+            }
+            return part.allSatisfy { $0.isASCII && $0.isNumber }
+        }
     }
 }
 

@@ -182,9 +182,7 @@ public final class SafegramFileShield {
             ("11cfdc728bdb1ef369a0f50cf96f8874de339e9e30fc0bdd90d758b681634a75", "Bank Stealer Trojan (padapai_PAID)", "Bank kartasi ma'lumotlarini o'g'irlovchi troyan"),
             ("dd6f502cee489539d3efa00a110754e7719f87ee89b81f76a221867a499bcb0c", "Double-Ext Fake JPEG Trojan (To'ydan arxivi)", "Soxta jpeg.apk niqobidagi troyan"),
             ("ca31f471f3e70d486c8065721706c93bfa42cb4b0cb275a2d1e3b9a76ea35191", "Wedding Photo Trojan (Toymizdan suratlar 2026)", "To'y suratlari niqobi ostidagi troyan"),
-            ("a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0", "Fake Payme Stealer", "Soxta Payme troyani"),
-            ("b5a7a8d5690b2bf4f3a743b1772cd0c8c08ec22e0e4b8df81ad501712a2a02b1", "Anubis Banking Trojan", "Bank troyani"),
-            ("c8f7d6e5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7", "CraxsRAT Spyware", "Masofadan boshqaruvchi josus dastur")
+            ("b5a7a8d5690b2bf4f3a743b1772cd0c8c08ec22e0e4b8df81ad501712a2a02b1", "Anubis Banking Trojan", "Bank troyani")
         ]
         lock.lock()
         defer { lock.unlock() }
@@ -452,6 +450,45 @@ public final class SafegramFileShield {
         return nil
     }
 
+    /// File names of the entries whose headers lie in `data`: local file headers (PK\3\4, name at 30)
+    /// and central directory headers (PK\1\2, name at 46).
+    static func zipEntryNames(_ data: Data) -> [String] {
+        let bytes = [UInt8](data)
+        func readUInt16(_ offset: Int) -> Int {
+            return Int(bytes[offset]) | (Int(bytes[offset + 1]) << 8)
+        }
+        var names: [String] = []
+        var i = 0
+        while i + 4 <= bytes.count {
+            guard bytes[i] == 0x50 && bytes[i + 1] == 0x4B else {
+                i += 1
+                continue
+            }
+            var nameLengthOffset = -1
+            var nameOffset = -1
+            if bytes[i + 2] == 0x03 && bytes[i + 3] == 0x04 {
+                nameLengthOffset = i + 26
+                nameOffset = i + 30
+            } else if bytes[i + 2] == 0x01 && bytes[i + 3] == 0x02 {
+                nameLengthOffset = i + 28
+                nameOffset = i + 46
+            }
+            if nameOffset >= 0 && nameLengthOffset + 2 <= bytes.count {
+                let length = readUInt16(nameLengthOffset)
+                if length > 0 && nameOffset + length <= bytes.count {
+                    let nameBytes = Array(bytes[nameOffset..<(nameOffset + length)])
+                    if let name = String(bytes: nameBytes, encoding: .utf8) ?? String(bytes: nameBytes, encoding: .isoLatin1) {
+                        names.append(name)
+                    }
+                    i = nameOffset + length
+                    continue
+                }
+            }
+            i += 1
+        }
+        return names
+    }
+
     private static func inspectZipForThreats(fileName: String, mimeType: String, data: Data?) -> String? {
         guard let data = data, data.count >= 4 else { return nil }
         let isZip = fileName.hasSuffix(".zip") || fileName.hasSuffix(".rar") || mimeType.contains("zip")
@@ -461,10 +498,13 @@ public final class SafegramFileShield {
             return "ZipSlip"
         }
         if isZip {
-            let lower = raw.lowercased()
+            // Entry names come from the zip headers, so "home.ipad.png" is not an .ipa
             let hiddenDanger = [".mobileconfig", ".mobileprovision", ".ipa"]
-            for ext in hiddenDanger where lower.contains(ext) {
-                return ext
+            for name in zipEntryNames(data.prefix(16384)) {
+                let lowerName = name.lowercased()
+                if let ext = hiddenDanger.first(where: { lowerName.hasSuffix($0) }) {
+                    return ext
+                }
             }
         }
         return nil
