@@ -16,13 +16,13 @@ on:
           - simulator
           - tests_only
       runner_label:
-        description: "macOS server turi (macos-15-intel = Navbatsiz 4-yadro 14GB RAM | macos-15 = Apple Silicon)"
+        description: "macOS server turi (macos-15 = Apple Silicon, tezroq | macos-15-intel = zaxira: ARM navbati band bo'lsa)"
         required: false
-        default: "macos-15-intel"
+        default: "macos-15"
         type: choice
         options:
-          - macos-15-intel
           - macos-15
+          - macos-15-intel
 
 # A newer build of the same ref replaces one still running (a TestFlight build of an old commit is not worth finishing).
 concurrency:
@@ -35,7 +35,8 @@ permissions:
 
 jobs:
   safegram-ios:
-    runs-on: ${{ github.event.inputs.runner_label || 'macos-15-intel' }}
+    # Apple Silicon by default: a release build progressed much faster there than on the 4-core Intel runner (Dec 2026 runs).
+    runs-on: ${{ github.event.inputs.runner_label || 'macos-15' }}
     timeout-minutes: 240
 
     steps:
