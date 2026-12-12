@@ -24,6 +24,15 @@ on:
           - macos-15-intel
           - macos-15
 
+# A newer build of the same ref replaces one still running (a TestFlight build of an old commit is not worth finishing).
+concurrency:
+  group: safegram-ios-${{ github.ref }}-${{ github.event.inputs.build_target || 'push' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write  # prune old Bazel caches (the repository's cache storage is 10 GB)
+
 jobs:
   safegram-ios:
     runs-on: ${{ github.event.inputs.runner_label || 'macos-15-intel' }}
@@ -99,6 +108,8 @@ jobs:
             --bazel "$BAZEL_BIN"
 
       - name: Run SafegramCore Unit Tests (OTP, Bank Luhn, Vision Scam, .mobileconfig/.apk Shield)
+        # Every push already runs them; an IPA or TestFlight build skips them (3-5 min).
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.build_target == 'tests_only' }}
         run: |
           "$BAZEL_BIN" test \
             //submodules/SafegramCore:SafegramCoreTests \
@@ -249,3 +260,25 @@ jobs:
         with:
           path: ~/telegram-bazel-cache
           key: bazel-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+
+      # The repository's cache storage holds 10 GB and each full Bazel cache is ~5 GB: keep only the newest full cache
+      # of this runner's architecture (just saved) and drop the rest, so GitHub never evicts the one the next build needs.
+      - name: Prune old Bazel disk caches
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_KEY: bazel-full-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('versions.json', 'MODULE.bazel.lock') }}-${{ github.run_id }}
+        run: |
+          FULL_KEYS=$(gh cache list --repo "$GITHUB_REPOSITORY" --key bazel-full- --limit 100 --json key --jq '.[].key')
+          if ! printf '%s\n' "$FULL_KEYS" | grep -qxF "$KEEP_KEY"; then
+            echo "This run saved no full cache; keeping the old ones."
+            exit 0
+          fi
+          printf '%s\n' "$FULL_KEYS" | while read -r key; do
+            if [ "$key" != "$KEEP_KEY" ]; then
+              gh cache delete "$key" --repo "$GITHUB_REPOSITORY" || true
+            fi
+          done
+          gh cache list --repo "$GITHUB_REPOSITORY" --key bazel-tests- --limit 100 --json key --jq '.[5:][].key' | while read -r key; do
+            gh cache delete "$key" --repo "$GITHUB_REPOSITORY" || true
+          done
