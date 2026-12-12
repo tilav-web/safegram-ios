@@ -26,6 +26,26 @@ public final class SafegramLinkSecurity {
     private let defaults: UserDefaults
     private var activeOtps: [String: Date] = [:]
 
+    /// Phrases that only ever introduce a login code. Text may sit between the phrase and the code: Telegram's Russian
+    /// message is "Код для входа в Telegram: 12345", so up to 30 non-digit characters on the same line are skipped.
+    private static let strongOtpRegex = try! NSRegularExpression(
+        pattern: "(?:login\\s+code|login\\s+kodi|kirish\\s+kodi|код\\s+для\\s+входа|код\\s+подтверждения|confirmation\\s+code|tasdiqlash\\s+kodi|verification\\s+code)[^0-9\\n]{0,30}?([0-9][0-9\\-\\s]{4,9})",
+        options: [.caseInsensitive]
+    )
+
+    /// Range of the code in a login-code message: the strong phrases first, then the bare "code" words.
+    static func otpCodeRange(in text: String) -> Range<String.Index>? {
+        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+        for regex in [strongOtpRegex, otpRegex] {
+            if let match = regex.firstMatch(in: text, options: [], range: nsRange),
+               match.numberOfRanges > 1,
+               let codeRange = Range(match.range(at: 1), in: text) {
+                return codeRange
+            }
+        }
+        return nil
+    }
+
     private static let otpRegex = try! NSRegularExpression(
         pattern: "(?:login\\s+code|login\\s+kodi|код\\s+для\\s+входа|confirmation\\s+code|tasdiqlash\\s+kodi|verification\\s+code|\\bkod\\b|\\bcode\\b|код)\\s*[:\\-]?\\s*([0-9\\-\\s]{5,10})",
         options: [.caseInsensitive]
@@ -131,10 +151,7 @@ public final class SafegramLinkSecurity {
             return nil
         }
 
-        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = Self.otpRegex.firstMatch(in: text, options: [], range: nsRange),
-              match.numberOfRanges > 1,
-              let codeRange = Range(match.range(at: 1), in: text) else {
+        guard let codeRange = Self.otpCodeRange(in: text) else {
             return nil
         }
 
@@ -234,10 +251,7 @@ public final class SafegramLinkSecurity {
         if newLoginIgnoreTerms.contains(where: { lower.contains($0) }) {
             return false
         }
-        let nsRange = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
-        guard let match = otpRegex.firstMatch(in: normalized, options: [], range: nsRange),
-              match.numberOfRanges > 1,
-              let codeRange = Range(match.range(at: 1), in: normalized) else {
+        guard let codeRange = otpCodeRange(in: normalized) else {
             return false
         }
         let cleanDigits = String(normalized[codeRange].filter { $0.isNumber })

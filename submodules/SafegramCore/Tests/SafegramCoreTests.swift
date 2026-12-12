@@ -45,6 +45,27 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertFalse(SafegramBankManager.isValidBankCard("9860 1901 1066 7696"))
     }
 
+    func testLoginCodeIsReadFromEveryTelegramLanguage() {
+        let now = Date()
+        let cases: [(String, String)] = [
+            ("Login code: 41528. Do not give this code to anyone, even if they say they are from Telegram!", "41528"),
+            ("Код для входа в Telegram: 41528. Не давайте код никому, даже если его требуют от имени Telegram!", "41528"),
+            ("Telegram'ga kirish kodi: 41528. Bu kodni hech kimga bermang!", "41528"),
+        ]
+        for (text, expected) in cases {
+            XCTAssertEqual(SafegramLinkSecurity.otpCodeRange(in: text).map { String(text[$0].filter { $0.isNumber }) }, expected, text)
+            XCTAssertTrue(SafegramLinkSecurity.looksLikeTelegramOtpScreenshotText(text), text)
+            let code = SafegramLinkSecurity.shared.inspectIncomingServiceMessage(
+                peerId: 777000, text: text, messageDate: now.addingTimeInterval(-10), now: now
+            )
+            XCTAssertEqual(code, expected, text)
+        }
+        // No other digits may sit between the phrase and the code; text without a code gives nil.
+        XCTAssertNil(SafegramLinkSecurity.otpCodeRange(in: "Код для входа в Telegram 2 раза: 41528"))
+        XCTAssertNil(SafegramLinkSecurity.otpCodeRange(in: "Telegram: hech qanday raqam yo'q"))
+        SafegramLinkSecurity.shared.clearActiveOtpsForTesting()
+    }
+
     func testTelegram777000OtpProtectionBlocksLeakage() {
         let now = Date()
         let serviceMsg = "Login code: 58392. Do not give this code to anyone, even if they say they are from Telegram!"

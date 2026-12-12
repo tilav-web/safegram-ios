@@ -608,7 +608,7 @@ private struct NotificationContent: CustomStringConvertible {
     func generate() -> UNNotificationContent {
         var content = UNMutableNotificationContent()
 
-        if safegramMaskHiddenChatNotification(content, senderPeerId: self.sender?.peerId.toInt64()) {
+        if safegramMaskHiddenChatNotification(content, userInfo: self.userInfo) {
             return content
         }
         
