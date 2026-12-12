@@ -164,6 +164,26 @@ public final class SafegramFileShield {
         ".mobileconfig", ".provisionprofile", ".mobileprovision", ".configprofile"
     ]
 
+    static let rtlSpoofTitle = "Unicode RTL Spoofed Filename"
+    static let doubleExtensionTitle = "Deceptive Double-Extension File"
+
+    /// Whether the incoming shield removes the file from a received message, rather than only blocking it from
+    /// being opened or forwarded. Only files whose very name or hash proves them dangerous on iOS are removed;
+    /// certificates (.pem, .cer) and macro documents (.docm) have everyday uses, so they stay in the chat, locked.
+    public static func removesIncomingFile(_ verdict: SafegramFileVerdict) -> Bool {
+        guard verdict.isHazardous && verdict.blockOpenOnIos && verdict.severity == "HIGH" else {
+            return false
+        }
+        switch verdict.kind {
+        case .iosConfigProfile, .iosSideloadPackage, .blacklistedHash:
+            return true
+        case .maliciousDocument:
+            return verdict.threatTitle == rtlSpoofTitle || verdict.threatTitle == doubleExtensionTitle
+        case .iosCertificate, .iosCalendarPhishing, .none:
+            return false
+        }
+    }
+
     private static let iosCertificateExtensions: Set<String> = [
         ".cer", ".crt", ".der", ".p12", ".pfx", ".pem"
     ]
@@ -226,7 +246,7 @@ public final class SafegramFileShield {
                 blockForwardToOthers: true,
                 severity: "HIGH",
                 kind: .maliciousDocument,
-                threatTitle: "Unicode RTL Spoofed Filename",
+                threatTitle: Self.rtlSpoofTitle,
                 localizedWarning: SafegramConfig.tr(
                     uz: "DIQQAT! Fayl nomida yashirin Unicode RTL belgisi aniqlandi — firibgarlar virus kengaytmasini rasm/hujjat kabi ko'rsatishga uringan!",
                     ru: "ВНИМАНИЕ! В имени файла скрытый символ Unicode RTL — попытка замаскировать опасный файл под фото или документ!",
@@ -243,7 +263,7 @@ public final class SafegramFileShield {
                 blockForwardToOthers: true,
                 severity: "HIGH",
                 kind: .maliciousDocument,
-                threatTitle: "Deceptive Double-Extension File",
+                threatTitle: Self.doubleExtensionTitle,
                 localizedWarning: SafegramConfig.tr(
                     uz: "DIQQAT! Rasm yoki hujjat niqobidagi ikki qavatli kengaytmali zararli fayl aniqlandi!",
                     ru: "ВНИМАНИЕ! Обнаружен файл с двойным расширением, замаскированный под фото или документ!",

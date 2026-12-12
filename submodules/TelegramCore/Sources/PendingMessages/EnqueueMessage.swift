@@ -775,7 +775,10 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
     let targetRawId = peerId.id._internalGetInt64Value()
     let selfRawId = account.peerId.id._internalGetInt64Value()
-    let safeMessages = messages.filter { msg in
+    // Safegram: the ids come back in the caller's order, nil for a message the shields held back
+    let originalMessageCount = messages.count
+    let indexedSafeMessages = messages.enumerated().filter { indexedMessage in
+        let msg = indexedMessage.element
         switch msg {
         case let .message(text, _, _, mediaReference, _, _, _, _, _, _):
             if SafegramLinkSecurity.shared.shouldBlockOutgoingTextForOtpLeak(outgoingText: text, targetPeerId: targetRawId, savedMessagesPeerId: selfRawId) {
@@ -880,10 +883,11 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
             return true
         }
     }
-    if safeMessages.isEmpty && !messages.isEmpty {
+    if indexedSafeMessages.isEmpty && !messages.isEmpty {
         return .single(Array<MessageId?>(repeating: nil, count: messages.count))
     }
-    let messages = safeMessages
+    let keptMessageIndices = indexedSafeMessages.map { $0.offset }
+    let messages = indexedSafeMessages.map { $0.element }
     let scheduledBatch = messages.allSatisfy { message in
         message.attributes.contains { attribute in
             guard let schedule = attribute as? OutgoingScheduleInfoMessageAttribute else { return false }
@@ -938,7 +942,11 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
             for messageId in ephemeralMessageIds {
                 let _ = _internal_sendEphemeralOutgoingMessage(account: account, messageId: messageId).startStandalone()
             }
-            return resultIds
+            var callerOrderIds = Array<MessageId?>(repeating: nil, count: originalMessageCount)
+            for i in 0 ..< min(resultIds.count, keptMessageIndices.count) {
+                callerOrderIds[keptMessageIndices[i]] = resultIds[i]
+            }
+            return callerOrderIds
         }
     }
 }

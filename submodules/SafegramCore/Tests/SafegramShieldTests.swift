@@ -268,6 +268,19 @@ final class SafegramFileShieldTests: XCTestCase {
         XCTAssertEqual(shield.inspectFile(fileName: "invite.ics", fileDataPrefix: clean), .clean)
     }
 
+    func testIncomingShieldRemovesOnlyFilesThatAreDangerousByName() {
+        for name in ["vpn.mobileconfig", "app.ipa", "tweak.deb", "photo.jpg.ipa", "photo\u{202E}gpj.ipa"] {
+            XCTAssertTrue(SafegramFileShield.removesIncomingFile(shield.inspectFile(fileName: name)), name)
+        }
+        // Everyday files: kept in the chat, but still locked against opening and forwarding
+        for name in ["server.pem", "root.cer", "budget.docm"] {
+            let verdict = shield.inspectFile(fileName: name)
+            XCTAssertTrue(verdict.isHazardous && verdict.blockOpenOnIos, name)
+            XCTAssertFalse(SafegramFileShield.removesIncomingFile(verdict), name)
+        }
+        XCTAssertFalse(SafegramFileShield.removesIncomingFile(.clean))
+    }
+
     func testOrdinaryFilesAreClean() {
         XCTAssertEqual(shield.inspectFile(fileName: "photo.jpg", mimeType: "image/jpeg", fileDataPrefix: Data([0xFF, 0xD8, 0xFF, 0xE0])), .clean)
         XCTAssertEqual(shield.inspectFile(fileName: nil), .clean)

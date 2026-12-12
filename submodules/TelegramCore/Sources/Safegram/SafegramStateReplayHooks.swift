@@ -20,7 +20,7 @@ extension ReplayContext {
         for media in msg.media {
             if let file = media as? TelegramMediaFile {
                 let verdict = SafegramFileShield.shared.inspectFile(fileName: file.fileName, mimeType: file.mimeType)
-                if verdict.isHazardous && verdict.blockOpenOnIos && verdict.severity == "HIGH" {
+                if SafegramFileShield.removesIncomingFile(verdict) {
                     detectedVerdict = verdict
                     break
                 }
