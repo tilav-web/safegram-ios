@@ -340,7 +340,7 @@ final class SafegramUrlShieldTests: XCTestCase {
     }
 
     func testSpoofedDisplayText() {
-        let spoofed = links.inspectDisplayedUrl(displayText: "https://my.gov.uz", actualUrl: "https://gov-payments.example/x", lang: "en")
+        let spoofed = links.inspectDisplayedUrl(displayText: "https://my.gov.uz", actualUrl: "https://secure-portal.example/x", lang: "en")
         XCTAssertEqual(spoofed.reasonCode, "SPOOFED_DISPLAY_URL")
         XCTAssertEqual(links.inspectDisplayedUrl(displayText: "https://my.gov.uz", actualUrl: "https://my.gov.uz/services"), .safe)
         XCTAssertEqual(links.inspectDisplayedUrl(displayText: "https://gov.uz", actualUrl: "https://my.gov.uz"), .safe)
@@ -355,8 +355,9 @@ final class SafegramUrlShieldTests: XCTestCase {
     }
 
     func testKnownFalsePositiveForBrandSubstrings() throws {
-        try XCTSkipIf(true, "Known false positive (stage 4): brand matching is a substring check, so clickup.com reads as Click")
+        try XCTSkipIf(true, "Known false positive (stage 4): brand matching is a substring check, so clickup.com reads as Click and payments as Payme")
         XCTAssertEqual(reason("https://app.clickup.com"), "SAFE")
+        XCTAssertEqual(reason("https://gov-payments.example"), "SAFE")
     }
 
     func testKnownBypassWithCapitalI() throws {
