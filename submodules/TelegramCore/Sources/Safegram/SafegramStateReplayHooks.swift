@@ -85,16 +85,9 @@ extension ReplayContext {
         let mappedIds = transaction.messageIdsForGlobalIds(ids)
         var idsToActuallyDelete: [Int32] = []
         let idSet = Set(ids)
-        let accountId = accountPeerId.toInt64()
         for msgId in mappedIds {
-            if SafegramHistoryManager.shared.isUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
-                SafegramHistoryManager.shared.removeUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
-                if idSet.contains(msgId.id) {
-                    idsToActuallyDelete.append(msgId.id)
-                }
-            } else {
-                SafegramHistoryManager.shared.markMessageDeletedLocally(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
-                safegramRefreshPreservedMessage(msgId)
+            if safegramCarryOutAntiDelete(transaction: transaction, accountPeerId: accountPeerId, id: msgId, source: .deleteUpdate), idSet.contains(msgId.id) {
+                idsToActuallyDelete.append(msgId.id)
             }
         }
         if idsToActuallyDelete.isEmpty {
@@ -113,14 +106,9 @@ extension ReplayContext {
     /// Anti-Delete for `applyDeleteMessages`, called only while `SafegramConfig.shared.isAntiDeleteEnabled`.
     func safegramApplyAntiDeleteMessages(_ ids: [MessageId]) {
         var filteredIds: [MessageId] = []
-        let accountId = accountPeerId.toInt64()
         for msgId in ids {
-            if SafegramHistoryManager.shared.isUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id) {
-                SafegramHistoryManager.shared.removeUserDeleted(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
+            if safegramCarryOutAntiDelete(transaction: transaction, accountPeerId: accountPeerId, id: msgId, source: .deleteUpdate) {
                 filteredIds.append(msgId)
-            } else {
-                SafegramHistoryManager.shared.markMessageDeletedLocally(accountId: accountId, peerId: msgId.peerId.toInt64(), messageId: msgId.id)
-                safegramRefreshPreservedMessage(msgId)
             }
         }
         if filteredIds.isEmpty {
@@ -131,12 +119,38 @@ extension ReplayContext {
         })
         deletedMessageIds.append(contentsOf: filteredIds.map { .messageId($0) })
     }
+}
 
-    /// Rewrites a kept message unchanged, so the open chat lays its bubble out again and shows the "deleted" marker
-    /// next to its time (`ChatMessageDateAndStatusNode/Sources/SafegramDeletedMessageMarker.swift`). Only the local
-    /// copy is touched; nothing is sent.
-    private func safegramRefreshPreservedMessage(_ id: MessageId) {
-        safegramRewritePreservedMessage(transaction: transaction, accountPeerId: accountPeerId, id: id, stampChannelPts: false)
+/// Decides one deletion with `SafegramAntiDelete.action` (SafegramCore, unit-tested) and carries it out: forgets the
+/// user's own deletion, marks the message kept, rewrites the stored copy so an open chat shows the "deleted" marker
+/// next to its time (`ChatMessageDateAndStatusNode/Sources/SafegramDeletedMessageMarker.swift`). Only the local copy
+/// is touched; nothing is sent. true: the caller deletes the message.
+func safegramCarryOutAntiDelete(transaction: Transaction, accountPeerId: PeerId, id: MessageId, source: SafegramAntiDelete.Source) -> Bool {
+    let history = SafegramHistoryManager.shared
+    let accountId = accountPeerId.toInt64()
+    let peerId = id.peerId.toInt64()
+    let facts = SafegramAntiDelete.Facts(
+        isCloudMessage: id.namespace == Namespaces.Message.Cloud,
+        isSecretChat: id.peerId.namespace == Namespaces.Peer.SecretChat,
+        isStored: transaction.getMessage(id) != nil,
+        isUserDeleted: history.isUserDeleted(accountId: accountId, peerId: peerId, messageId: id.id),
+        wasKept: history.isMessagePreservedAfterDelete(accountId: accountId, peerId: peerId, messageId: id.id),
+        isChannel: id.peerId.namespace == Namespaces.Peer.CloudChannel
+    )
+    switch SafegramAntiDelete.action(enabled: SafegramConfig.shared.isAntiDeleteEnabled, facts: facts, source: source) {
+    case let .delete(forgetUserDeletion):
+        if forgetUserDeletion {
+            history.removeUserDeleted(accountId: accountId, peerId: peerId, messageId: id.id)
+        }
+        return true
+    case let .keep(mark, rewrite, stampChannelPts):
+        if mark {
+            history.markMessageDeletedLocally(accountId: accountId, peerId: peerId, messageId: id.id)
+        }
+        if rewrite {
+            safegramRewritePreservedMessage(transaction: transaction, accountPeerId: accountPeerId, id: id, stampChannelPts: stampChannelPts)
+        }
+        return false
     }
 }
 
@@ -177,29 +191,10 @@ public func safegramAntiDeleteFilterReceivedDeletion(transaction: Transaction, i
     guard let accountPeerId = (transaction.getState() as? AuthorizedAccountState)?.peerId else {
         return ids
     }
-    let accountId = accountPeerId.toInt64()
-    var idsToDelete: [MessageId] = []
-    for id in ids {
-        guard id.namespace == Namespaces.Message.Cloud, id.peerId.namespace != Namespaces.Peer.SecretChat, transaction.getMessage(id) != nil else {
-            idsToDelete.append(id)
-            continue
-        }
-        // The server's echo of the user's own deletion still comes as an update, which forgets the mark.
-        if SafegramHistoryManager.shared.isUserDeleted(accountId: accountId, peerId: id.peerId.toInt64(), messageId: id.id) {
-            idsToDelete.append(id)
-            continue
-        }
-        let wasKept = SafegramHistoryManager.shared.isMessagePreservedAfterDelete(accountId: accountId, peerId: id.peerId.toInt64(), messageId: id.id)
-        if !wasKept {
-            SafegramHistoryManager.shared.markMessageDeletedLocally(accountId: accountId, peerId: id.peerId.toInt64(), messageId: id.id)
-        }
-        // A newly kept message is rewritten for its marker; a channel's is also stamped (every time: an earlier keep by
-        // the replay did not stamp it), so the validation stops asking about it.
-        if !wasKept || id.peerId.namespace == Namespaces.Peer.CloudChannel {
-            safegramRewritePreservedMessage(transaction: transaction, accountPeerId: accountPeerId, id: id, stampChannelPts: true)
-        }
+    // The server's echo of the user's own deletion still comes as an update, which forgets the mark.
+    return ids.filter { id in
+        return safegramCarryOutAntiDelete(transaction: transaction, accountPeerId: accountPeerId, id: id, source: .receivedDeletion)
     }
-    return idsToDelete
 }
 
 /// The ids of `ids` that are not messages Anti-Delete kept: a history fill's confirmation reopens the hole over a

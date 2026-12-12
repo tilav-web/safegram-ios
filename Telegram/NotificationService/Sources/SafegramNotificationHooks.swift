@@ -10,35 +10,14 @@ import SafegramCore
 ///
 /// The chat is the one in `userInfo["peerId"]` (the chat the notification opens), not the message's sender: the
 /// sender is only known when names show on the lock screen, and in a group it is the author, not the hidden chat.
+/// The decision is `SafegramHiddenChatsManager.notificationMask` (SafegramCore, unit-tested).
 func safegramMaskHiddenChatNotification(_ content: UNMutableNotificationContent, userInfo: [AnyHashable: Any]) -> Bool {
-    if let chatPeerId = safegramNotificationChatPeerId(userInfo),
-       SafegramHiddenChatsManager.shared.isPeerHidden(chatPeerId) {
-        let mgr = SafegramHiddenChatsManager.shared
-        switch mgr.notificationMode {
-        case .silent:
-            content.title = ""
-            content.body = ""
-            content.sound = nil
-            return true
-        case .disguised:
-            content.title = mgr.disguisedNotificationTitle
-            content.body = mgr.disguisedNotificationBody
-            content.sound = .default
-            return true
-        case .hiddenPreview:
-            content.title = "Safegram"
-            content.body = SafegramConfig.tr(uz: "Yangi xabar", ru: "Новое сообщение", en: "New message")
-            content.sound = .default
-            return true
-        }
+    let chatPeerId = SafegramHiddenChatsManager.notificationChatPeerId(userInfo)
+    guard let mask = SafegramHiddenChatsManager.shared.notificationMask(chatPeerId: chatPeerId) else {
+        return false
     }
-    return false
-}
-
-/// The chat a notification belongs to, as `NotificationService` stores it in `userInfo["peerId"]` (`PeerId.toInt64()`).
-func safegramNotificationChatPeerId(_ userInfo: [AnyHashable: Any]) -> Int64? {
-    if let string = userInfo["peerId"] as? String {
-        return Int64(string)
-    }
-    return userInfo["peerId"] as? Int64
+    content.title = mask.title
+    content.body = mask.body
+    content.sound = mask.playsSound ? .default : nil
+    return true
 }
