@@ -12,7 +12,7 @@ public extension TelegramEngine.Messages {
     /// `_internal_applyMaxReadIndexInteractively`), exactly as sending a reply does with "Mark read on reply"
     /// (EnqueueMessage.swift). Gives false when the chat has no message to read.
     func safegramForceReadPeer(peerId: EnginePeer.Id) -> Signal<Bool, NoError> {
-        let stateManager = self.account.stateManager
+        let stateManager: AccountStateManager = self.account.stateManager
         return self.account.postbox.transaction { transaction -> Bool in
             guard let topIndex = transaction.getTopPeerMessageIndex(peerId: peerId) else {
                 return false
