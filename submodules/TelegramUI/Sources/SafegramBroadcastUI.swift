@@ -25,6 +25,8 @@ final class SafegramBroadcastRunner {
     private(set) var isRunning = false
     private var stopped = false
     private var failedInRow = 0
+    /// The reason for the last chat that refused, shown when the run stops.
+    private var lastFailureText: String?
     private let disposable = MetaDisposable()
     private weak var toast: UndoOverlayController?
 
@@ -36,6 +38,7 @@ final class SafegramBroadcastRunner {
         self.isRunning = true
         self.stopped = false
         self.failedInRow = 0
+        self.lastFailureText = nil
 
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
         let stopTitle = SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang)
@@ -89,25 +92,33 @@ final class SafegramBroadcastRunner {
             // One chat can refuse (its privacy); several in a row is Telegram's flood limit, and the run stops.
             let failedInRow: Int
             let sentNow: Int
+            var failureText: String?
             switch result {
-            case .failed:
+            case let .failed(code):
                 failedInRow = self.failedInRow + 1
                 sentNow = sent
+                failureText = safegramBroadcastErrorText(code: code, lang: lang) + (code.map { " (\($0))" } ?? "")
+                self.lastFailureText = failureText
             case .sent:
                 failedInRow = 0
                 sentNow = sent + 1
             }
             self.failedInRow = failedInRow
             if failedInRow >= 3 {
+                let reason = self.lastFailureText.map { "\n" + SafegramConfig.tr(uz: "Sabab: ", ru: "Причина: ", en: "Reason: ", lang: lang) + $0 } ?? ""
                 self.finish(context: context, text: SafegramConfig.tr(
-                    uz: "Telegram yuborishni vaqtincha chekladi. \(sentNow)/\(targets.count) ta chatga yuborildi. Birozdan keyin qayta urinib ko'ring.",
-                    ru: "Telegram временно ограничил отправку. Отправлено в \(sentNow) из \(targets.count) чатов. Попробуйте позже.",
-                    en: "Telegram has limited sending for now. Sent to \(sentNow) of \(targets.count) chats. Try again later.",
+                    uz: "Yuborish to'xtadi: 3 ta chat ketma-ket rad etdi. \(sentNow)/\(targets.count) ta chatga yuborildi.",
+                    ru: "Отправка остановлена: 3 чата подряд отклонили. Отправлено в \(sentNow) из \(targets.count) чатов.",
+                    en: "Sending stopped: 3 chats in a row refused. Sent to \(sentNow) of \(targets.count) chats.",
                     lang: lang
-                ))
+                ) + reason)
                 return
             }
-            self.toast?.content = .info(title: nil, text: self.progressText(sent: sentNow, total: targets.count, lang: lang), timeout: safegramBroadcastToastTimeout, customUndoText: SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang))
+            var progress = self.progressText(sent: sentNow, total: targets.count, lang: lang)
+            if let failureText {
+                progress += "\n" + SafegramConfig.tr(uz: "Bitta chatga ketmadi: ", ru: "В один чат не ушло: ", en: "One chat failed: ", lang: lang) + failureText
+            }
+            self.toast?.content = .info(title: nil, text: progress, timeout: safegramBroadcastToastTimeout, customUndoText: SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang))
             Queue.mainQueue().after(safegramBroadcastInterval, { [weak self] in
                 self?.sendNext(context: context, messageIds: messageIds, targets: targets, index: index + 1, sent: sentNow, lang: lang)
             })
@@ -121,7 +132,7 @@ final class SafegramBroadcastRunner {
         self.toast?.dismiss()
         self.toast = nil
         let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 6.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), nil)
+        context.sharedContext.presentGlobalController(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: 10.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), nil)
     }
 }
 
