@@ -16,6 +16,8 @@ import SafegramCore
 
 /// Seconds between two chats: slow enough that Telegram does not take the run for spam.
 private let safegramBroadcastInterval: Double = 4.0
+/// The progress toast stays until the run ends (it is dismissed then).
+private let safegramBroadcastToastTimeout: Double = 86400.0
 
 final class SafegramBroadcastRunner {
     static let shared = SafegramBroadcastRunner()
@@ -39,7 +41,7 @@ final class SafegramBroadcastRunner {
         let stopTitle = SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang)
         let toast = UndoOverlayController(
             presentationData: presentationData,
-            content: .info(title: nil, text: self.progressText(sent: 0, total: targets.count, lang: lang), timeout: 24 * 60 * 60, customUndoText: stopTitle),
+            content: .info(title: nil, text: self.progressText(sent: 0, total: targets.count, lang: lang), timeout: safegramBroadcastToastTimeout, customUndoText: stopTitle),
             elevatedLayout: false,
             animateInAsReplacement: false,
             action: { [weak self] action in
@@ -105,7 +107,7 @@ final class SafegramBroadcastRunner {
                 ))
                 return
             }
-            self.toast?.content = .info(title: nil, text: self.progressText(sent: sentNow, total: targets.count, lang: lang), timeout: 24 * 60 * 60, customUndoText: SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang))
+            self.toast?.content = .info(title: nil, text: self.progressText(sent: sentNow, total: targets.count, lang: lang), timeout: safegramBroadcastToastTimeout, customUndoText: SafegramConfig.tr(uz: "To'xtatish", ru: "Остановить", en: "Stop", lang: lang))
             Queue.mainQueue().after(safegramBroadcastInterval, { [weak self] in
                 self?.sendNext(context: context, messageIds: messageIds, targets: targets, index: index + 1, sent: sentNow, lang: lang)
             })
