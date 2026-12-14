@@ -89,3 +89,6 @@ build/accessibility/
 
 # The Lean sync core's SwiftPM copy of its generated sources (submodules/TelegramCore/SyncCore/generate-swiftpm.sh).
 submodules/TelegramCore/Sources/State/Core/SwiftPMGenerated/
+
+# Gradle caches (created when an IDE opens third-party Android builds)
+.gradle/
