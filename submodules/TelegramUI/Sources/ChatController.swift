@@ -2946,7 +2946,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             guard let strongSelf = self else {
                 return
             }
-            
+            if safegramHandleServiceChatCallback(context: strongSelf.context, messageId: message.id, data: data?.makeData(), present: { [weak strongSelf] c in
+                strongSelf?.present(c, in: .window(.root))
+            }) {
+                return
+            }
+
             let messageId = message.callbackTargetMessageId
             
             guard strongSelf.presentationInterfaceState.subject != .scheduledMessages else {

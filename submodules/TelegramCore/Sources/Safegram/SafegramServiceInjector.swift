@@ -19,58 +19,7 @@ public func safegramInjectServiceMessages(
         return .complete()
     }
     return account.postbox.transaction { transaction -> Void in
-        let displayName = (profile?.name.isEmpty == false) ? profile!.name : "Safegram"
-        let displayPhone = (profile?.phone?.isEmpty == false) ? profile!.phone : "+42888"
-        var flags: UserInfoFlags = [.isSupport]
-        if profile?.verified != false {
-            flags.insert(.isVerified)
-        }
-
-        let serviceUser = TelegramUser(
-            id: safegramServicePeerId,
-            accessHash: nil,
-            firstName: displayName,
-            lastName: nil,
-            username: nil,
-            phone: displayPhone,
-            photo: [],
-            botInfo: nil,
-            restrictionInfo: nil,
-            flags: flags,
-            emojiStatus: nil,
-            usernames: [],
-            storiesHidden: nil,
-            nameColor: .preset(.green),
-            backgroundEmojiId: nil,
-            profileColor: nil,
-            profileBackgroundEmojiId: nil,
-            subscriberCount: nil,
-            verificationIconFileId: nil,
-            linkedCommunityId: nil
-        )
-
-        updatePeersCustom(transaction: transaction, peers: [serviceUser], update: { _, updated in
-            return updated
-        })
-
-        let bioText = (profile?.bio?.isEmpty == false)
-            ? profile!.bio!
-            : SafegramConfig.tr(
-                uz: "Safegram rasmiy xizmat va kiber-xavfsizlik xabarnomalari",
-                ru: "Официальные уведомления и оповещения безопасности Safegram",
-                en: "Official Safegram service and cybersecurity notifications"
-            )
-        transaction.updatePeerCachedData(peerIds: Set([safegramServicePeerId])) { _, current in
-            let base = (current as? CachedUserData) ?? CachedUserData()
-            return base.withUpdatedAbout(bioText).withUpdatedBusinessIntro(nil)
-        }
-        transaction.removeHole(
-            peerId: safegramServicePeerId,
-            threadId: nil,
-            namespace: Namespaces.Message.Cloud,
-            space: .everywhere,
-            range: 1 ... (Int32.max - 1)
-        )
+        safegramEnsureServicePeer(transaction: transaction, profile: profile)
 
         guard !messages.isEmpty else {
             return
@@ -138,6 +87,66 @@ public func safegramInjectServiceMessages(
                 inclusion: .ifHasMessagesOrOneOf(groupId: .root, pinningIndex: nil, minTimestamp: nil)
             )
         }
+    }
+}
+
+/// Writes the service chat's user (888000), its bio, and removes its history hole: it has no server history, so a
+/// hole would show a loading placeholder forever. Also used by the login alerts (SafegramLoginAlerts.swift), which may
+/// post before any server message created the chat.
+func safegramEnsureServicePeer(transaction: Transaction, profile: SafegramServiceProfile?) {
+    do {
+        let displayName = (profile?.name.isEmpty == false) ? profile!.name : "Safegram"
+        let displayPhone = (profile?.phone?.isEmpty == false) ? profile!.phone : "+42888"
+        var flags: UserInfoFlags = [.isSupport]
+        if profile?.verified != false {
+            flags.insert(.isVerified)
+        }
+
+        let serviceUser = TelegramUser(
+            id: safegramServicePeerId,
+            accessHash: nil,
+            firstName: displayName,
+            lastName: nil,
+            username: nil,
+            phone: displayPhone,
+            photo: [],
+            botInfo: nil,
+            restrictionInfo: nil,
+            flags: flags,
+            emojiStatus: nil,
+            usernames: [],
+            storiesHidden: nil,
+            nameColor: .preset(.green),
+            backgroundEmojiId: nil,
+            profileColor: nil,
+            profileBackgroundEmojiId: nil,
+            subscriberCount: nil,
+            verificationIconFileId: nil,
+            linkedCommunityId: nil
+        )
+
+        updatePeersCustom(transaction: transaction, peers: [serviceUser], update: { _, updated in
+            return updated
+        })
+
+        let bioText = (profile?.bio?.isEmpty == false)
+            ? profile!.bio!
+            : SafegramConfig.tr(
+                uz: "Safegram rasmiy xizmat va kiber-xavfsizlik xabarnomalari",
+                ru: "Официальные уведомления и оповещения безопасности Safegram",
+                en: "Official Safegram service and cybersecurity notifications"
+            )
+        transaction.updatePeerCachedData(peerIds: Set([safegramServicePeerId])) { _, current in
+            let base = (current as? CachedUserData) ?? CachedUserData()
+            return base.withUpdatedAbout(bioText).withUpdatedBusinessIntro(nil)
+        }
+        transaction.removeHole(
+            peerId: safegramServicePeerId,
+            threadId: nil,
+            namespace: Namespaces.Message.Cloud,
+            space: .everywhere,
+            range: 1 ... (Int32.max - 1)
+        )
     }
 }
 

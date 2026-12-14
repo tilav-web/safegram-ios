@@ -2390,6 +2390,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 } else {
                     strongSelf.safegramActiveTelegramId = nil
                 }
+                // Login alerts: new logins on other devices, reported in the service chat.
+                SafegramLoginWatcher.shared.update(contexts: activeAccounts.accounts.map { $0.1 })
             })
         })
     }
