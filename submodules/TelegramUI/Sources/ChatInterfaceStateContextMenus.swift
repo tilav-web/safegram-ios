@@ -2023,6 +2023,22 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     interfaceInteraction.forwardMessages(selectAll || isImage ? messages : [message])
                     f(.dismissWithoutContent)
                 })))
+                // Safegram: the same message to every private chat (SafegramBroadcastUI.swift).
+                let broadcastMessages = selectAll || isImage ? messages : [message]
+                if broadcastMessages.allSatisfy({ $0.id.namespace == Namespaces.Message.Cloud }) {
+                    let lang = chatPresentationInterfaceState.strings.baseLanguageCode
+                    actions.append(.action(ContextMenuActionItem(text: SafegramConfig.tr(uz: "Barcha chatlarga yuborish", ru: "Отправить во все чаты", en: "Send to All Chats", lang: lang), icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.dismissWithoutContent)
+                        controllerInteraction.dismissTextInput()
+                        DispatchQueue.main.async {
+                            safegramConfirmBroadcast(context: context, messageIds: broadcastMessages.map(\.id), present: { c in
+                                controllerInteraction.presentController(c, nil)
+                            })
+                        }
+                    })))
+                }
             }
         }
         
