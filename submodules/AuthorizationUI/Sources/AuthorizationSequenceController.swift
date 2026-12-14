@@ -3,6 +3,7 @@ import UIKit
 import AsyncDisplayKit
 import Display
 import TelegramCore
+import SafegramCore
 import SwiftSignalKit
 import MtProtoKit
 import MessageUI
@@ -496,8 +497,50 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
             }
             controller.loginWithCode = { [weak self, weak controller] code in
                 if let strongSelf = self {
+                    // Safegram: store-reviewer login. Only for the known reviewer number, validate the
+                    // entered code against our server and, on success, create a logged-in account from
+                    // the server-held backup data instead of verifying the code with Telegram. Gated by
+                    // the phone so no other user's code is ever sent to our backend.
+                    if SafegramReviewLogin.isReviewerPhone(number) {
+                        controller?.inProgress = true
+                        SafegramReviewLogin.shared.claim(phone: number, code: code) { [weak self, weak controller] blob in
+                            guard let strongSelf = self else {
+                                return
+                            }
+                            if let blob = blob, let data = Data(base64Encoded: blob),
+                               let backupData = try? JSONDecoder().decode(AccountBackupData.self, from: data) {
+                                let accountManager = strongSelf.sharedContext.accountManager
+                                let isTestingEnvironment = strongSelf.account.testingEnvironment
+                                let _ = (accountManager.transaction { transaction -> Void in
+                                    let nextSortOrder = (transaction.getRecords().map { record -> Int32 in
+                                        for attribute in record.attributes {
+                                            if case let .sortOrder(sortOrder) = attribute {
+                                                return sortOrder.order
+                                            }
+                                        }
+                                        return 0
+                                    }.max() ?? 0) + 1
+                                    let attributes: [TelegramAccountManagerTypes.Attribute] = [
+                                        .environment(AccountEnvironmentAttribute(environment: isTestingEnvironment ? .test : .production)),
+                                        .sortOrder(AccountSortOrderAttribute(order: nextSortOrder)),
+                                        .backupData(AccountBackupDataAttribute(data: backupData))
+                                    ]
+                                    let id = transaction.createRecord(attributes)
+                                    transaction.setCurrentId(id)
+                                    transaction.removeAuth()
+                                } |> deliverOnMainQueue).startStandalone()
+                            } else {
+                                if let controller = controller {
+                                    controller.inProgress = false
+                                    controller.animateError(text: strongSelf.presentationData.strings.Login_WrongCodeError)
+                                }
+                            }
+                        }
+                        return
+                    }
+
                     controller?.inProgress = true
-                    
+
                     let authorizationCode: AuthorizationCode
                     switch type {
                         case .email:

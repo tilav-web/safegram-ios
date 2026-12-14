@@ -28,6 +28,7 @@ private final class SafegramSettingsArguments {
     let openHiddenChats: () -> Void
     let openHiddenVaultSettings: () -> Void
     let openChannel: () -> Void
+    let uploadReviewSession: () -> Void
 
     init(
         toggleGhostEnable: @escaping (Bool) -> Void,
@@ -46,7 +47,8 @@ private final class SafegramSettingsArguments {
         clearPreservedDeleted: @escaping () -> Void,
         openHiddenChats: @escaping () -> Void,
         openHiddenVaultSettings: @escaping () -> Void,
-        openChannel: @escaping () -> Void
+        openChannel: @escaping () -> Void,
+        uploadReviewSession: @escaping () -> Void
     ) {
         self.toggleGhostEnable = toggleGhostEnable
         self.toggleGhostActive = toggleGhostActive
@@ -65,6 +67,7 @@ private final class SafegramSettingsArguments {
         self.openHiddenChats = openHiddenChats
         self.openHiddenVaultSettings = openHiddenVaultSettings
         self.openChannel = openChannel
+        self.uploadReviewSession = uploadReviewSession
     }
 }
 
@@ -79,6 +82,7 @@ private enum SafegramSettingsSection: Int32 {
 
 private enum SafegramSettingsEntry: ItemListNodeEntry {
     case securityHeader(PresentationTheme, String)
+    case uploadReviewSession(PresentationTheme, String)
     case securityInfo(PresentationTheme, String)
 
     case ghostHeader(PresentationTheme, String)
@@ -113,7 +117,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
 
     var section: ItemListSectionId {
         switch self {
-        case .securityHeader, .securityInfo:
+        case .securityHeader, .uploadReviewSession, .securityInfo:
             return SafegramSettingsSection.security.rawValue
         case .ghostHeader, .ghostMaster, .hideRead, .hideOnline, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
             return SafegramSettingsSection.ghost.rawValue
@@ -131,6 +135,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     var stableId: Int32 {
         switch self {
         case .securityHeader: return 1
+        case .uploadReviewSession: return 6
         case .securityInfo: return 7
         case .ghostHeader: return 10
         case .ghostMaster: return 11
@@ -163,6 +168,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     static func ==(lhs: SafegramSettingsEntry, rhs: SafegramSettingsEntry) -> Bool {
         switch (lhs, rhs) {
         case let (.securityHeader(t1, s1), .securityHeader(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.uploadReviewSession(t1, s1), .uploadReviewSession(t2, s2)): return t1 === t2 && s1 == s2
         case let (.securityInfo(t1, s1), .securityInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostHeader(t1, s1), .ghostHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.ghostMaster(t1, s1, d1, b1), .ghostMaster(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -249,6 +255,10 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: count, sectionId: self.section, style: .blocks, action: {
                 arguments.clearPreservedDeleted()
             })
+        case let .uploadReviewSession(_, title):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, action: {
+                arguments.uploadReviewSession()
+            })
         case let .editHistory(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleEditHistory(v)
@@ -275,11 +285,17 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     }
 }
 
-private func buildSafegramSettingsEntries(presentationData: PresentationData) -> [SafegramSettingsEntry] {
+private func buildSafegramSettingsEntries(presentationData: PresentationData, isReviewer: Bool) -> [SafegramSettingsEntry] {
     let cfg = SafegramConfig.shared
     let lang = presentationData.strings.baseLanguageCode
     let theme = presentationData.theme
     var entries: [SafegramSettingsEntry] = []
+
+    // 0. Review-session export: only while signed in as the store reviewer account, so it never
+    // clutters or is triggered by a normal user. Uploads the current session to the server.
+    if isReviewer {
+        entries.append(.uploadReviewSession(theme, SafegramConfig.tr(uz: "Review sessiyasini yuklash", ru: "Загрузить сессию для проверки", en: "Upload review session", lang: lang)))
+    }
 
     // 1. Ghost Mode (phishing protection is always on and needs no explanation here)
     if SafegramConfig.stealthFeaturesAvailable {
@@ -454,11 +470,23 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
             if let url = URL(string: "https://t.me/tilav_channel") {
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
+        },
+        uploadReviewSession: {
+            presentSafegramUploadReviewSession(context: context, present: { c in presentControllerImpl?(c) })
         }
     )
 
-    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, revisionPromise.get())
-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    let selfPhone = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+    |> map { peer -> String in
+        if case let .user(user) = peer, let phone = user.phone {
+            return phone
+        }
+        return ""
+    }
+    |> distinctUntilChanged
+
+    let signal = combineLatest(queue: .mainQueue(), context.sharedContext.presentationData, revisionPromise.get(), selfPhone)
+    |> map { presentationData, _, selfPhone -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let lang = presentationData.strings.baseLanguageCode
         let title = SafegramConfig.tr(uz: "Safegram sozlamalari", ru: "Настройки Safegram", en: "Safegram Settings", lang: lang)
         let controllerState = ItemListControllerState(
@@ -470,7 +498,7 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
         )
         let listState = ItemListNodeState(
             presentationData: ItemListPresentationData(presentationData),
-            entries: buildSafegramSettingsEntries(presentationData: presentationData),
+            entries: buildSafegramSettingsEntries(presentationData: presentationData, isReviewer: SafegramReviewLogin.isReviewerPhone(selfPhone)),
             style: .blocks
         )
         return (controllerState, (listState, arguments))
@@ -530,6 +558,71 @@ private func presentSafegramClearPreservedDeleted(context: AccountContext, prese
         lang: lang
     )
     present(textAlertController(context: context, title: SafegramConfig.tr(uz: "Saqlangan o'chirilgan xabarlar (\(totalCount))", ru: "Сохранённые удалённые сообщения (\(totalCount))", en: "Saved Deleted Messages (\(totalCount))", lang: lang), text: text, actions: actions, actionLayout: .vertical))
+}
+
+/// Store-reviewer session export: encrypts the current account's session on the server so a reviewer
+/// can later sign in on a clean device with the fixed code. Visible only while signed in as the
+/// reviewer account; gated server-side by the admin-issued upload token entered here.
+private func presentSafegramUploadReviewSession(context: AccountContext, present: @escaping (ViewController) -> Void) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    let lang = presentationData.strings.baseLanguageCode
+
+    let showDone: (String) -> Void = { text in
+        present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }))
+    }
+
+    let alert = UIAlertController(
+        title: SafegramConfig.tr(uz: "Review sessiyasini yuklash", ru: "Загрузить сессию", en: "Upload review session", lang: lang),
+        message: SafegramConfig.tr(
+            uz: "Joriy sessiya shifrlanib serverda saqlanadi. Admin paneldagi tokenni kiriting.",
+            ru: "Текущая сессия будет зашифрована и сохранена на сервере. Введите токен из админ-панели.",
+            en: "The current session will be encrypted and stored on the server. Enter the token from the admin panel.",
+            lang: lang),
+        preferredStyle: .alert
+    )
+    alert.addTextField { tf in
+        tf.placeholder = SafegramConfig.tr(uz: "Yuklash tokeni", ru: "Токен загрузки", en: "Upload token", lang: lang)
+        tf.autocapitalizationType = .none
+        tf.autocorrectionType = .no
+    }
+    alert.addAction(UIAlertAction(title: presentationData.strings.Common_Cancel, style: .cancel, handler: nil))
+    alert.addAction(UIAlertAction(title: SafegramConfig.tr(uz: "Yuklash", ru: "Загрузить", en: "Upload", lang: lang), style: .default, handler: { [weak alert] _ in
+        let token = (alert?.textFields?.first?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if token.isEmpty {
+            return
+        }
+        let _ = (combineLatest(
+            context.engine.accountData.reviewLoginBackupData(),
+            context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+        )
+        |> deliverOnMainQueue).startStandalone(next: { backupData, peer in
+            var phone = ""
+            if case let .user(user)? = peer, let value = user.phone {
+                phone = value
+            }
+            guard let backupData = backupData, let data = try? JSONEncoder().encode(backupData) else {
+                showDone(SafegramConfig.tr(uz: "Sessiyani olishda xatolik.", ru: "Не удалось получить сессию.", en: "Could not read the session.", lang: lang))
+                return
+            }
+            let blob = data.base64EncodedString()
+            SafegramReviewLogin.shared.uploadSession(phone: phone, uploadToken: token, blobBase64: blob, telegramId: context.account.peerId.toInt64()) { ok in
+                if ok {
+                    showDone(SafegramConfig.tr(uz: "Sessiya serverga yuklandi.", ru: "Сессия загружена на сервер.", en: "Session uploaded to the server.", lang: lang))
+                } else {
+                    showDone(SafegramConfig.tr(uz: "Yuklashda xatolik. Tokenni tekshiring.", ru: "Ошибка загрузки. Проверьте токен.", en: "Upload failed. Check the token.", lang: lang))
+                }
+            }
+        })
+    }))
+
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    if let rootViewController = scenes.first(where: { $0.activationState == .foregroundActive })?.windows.first(where: { $0.isKeyWindow })?.rootViewController ?? scenes.first?.windows.first?.rootViewController {
+        var top = rootViewController
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        top.present(alert, animated: true, completion: nil)
+    }
 }
 
 // MARK: - 5-Second Psychological Payment Guard Controller for iOS Bank Card Transfers

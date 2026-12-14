@@ -248,6 +248,12 @@ public final class SafegramSyncService {
         request.setValue(creds.secret, forHTTPHeaderField: "X-Safegram-Device-Secret")
     }
 
+    /// Adds the per-install device-auth headers to `request`. Exposed so other Safegram helpers in
+    /// this module (e.g. the review-login flow) can authenticate without re-reading the keychain.
+    public func applyDeviceAuthHeaders(to request: inout URLRequest) {
+        applyDeviceAuth(&request)
+    }
+
     /// Backoff before the 2nd and 3rd attempt of a retryable request (3 attempts in total).
     private static let retryDelays: [TimeInterval] = [2.0, 8.0]
 
