@@ -8,11 +8,12 @@ import AccountContext
 import PresentationDataUtils
 import UndoUI
 import SafegramCore
+import SettingsUI
 
 // Safegram: login alerts, the app side (the check and the message are TelegramCore's SafegramLoginAlerts.swift).
 // `SafegramLoginWatcher` checks every logged-in account for new logins at launch, when Telegram's "new login" message
 // or an unconfirmed session arrives, and whenever the app comes to the foreground. `safegramHandleServiceChatCallback`
-// runs the alert's buttons in the service chat. Hooks: AppDelegate's account monitor and ChatController's
+// runs the alert's buttons in the service chat (stop or confirm a session, turn on two-step verification). Hooks: AppDelegate's account monitor and ChatController's
 // `requestMessageActionCallback` (see ios/SAFEGRAM_HOOKS.md).
 
 final class SafegramLoginWatcher {
@@ -63,7 +64,7 @@ final class SafegramLoginWatcher {
 
 /// Runs a button of a message in the Safegram service chat (888000). Returns false for any other chat, which then
 /// goes on as usual; true for every callback in the service chat, since it has no bot on Telegram's side to send it to.
-func safegramHandleServiceChatCallback(context: AccountContext, messageId: EngineMessage.Id, data: Data?, present: @escaping (ViewController) -> Void) -> Bool {
+func safegramHandleServiceChatCallback(context: AccountContext, messageId: EngineMessage.Id, data: Data?, present: @escaping (ViewController) -> Void, push: @escaping (ViewController) -> Void) -> Bool {
     guard messageId.peerId == safegramServicePeerId else {
         return false
     }
@@ -130,6 +131,10 @@ func safegramHandleServiceChatCallback(context: AccountContext, messageId: Engin
             let _ = context.engine.privacy.confirmNewSessionReview(id: hash).start()
             let _ = safegramResolveLoginAlert(account: account, messageId: messageId, resolution: .confirmed).start()
         })
+    case .setupPassword:
+        // The two-step verification screen: its intro when there is no password yet, the password's settings once
+        // there is one (it was set since the alert, here or on another device).
+        push(twoStepVerificationUnlockSettingsController(context: context, mode: .access(intro: true, data: nil)))
     }
     return true
 }

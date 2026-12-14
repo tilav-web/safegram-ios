@@ -2948,6 +2948,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             if safegramHandleServiceChatCallback(context: strongSelf.context, messageId: message.id, data: data?.makeData(), present: { [weak strongSelf] c in
                 strongSelf?.present(c, in: .window(.root))
+            }, push: { [weak strongSelf] c in
+                strongSelf?.effectiveNavigationController?.pushViewController(c)
             }) {
                 return
             }

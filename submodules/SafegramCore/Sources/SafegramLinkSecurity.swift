@@ -165,6 +165,20 @@ public final class SafegramLinkSecurity {
         return cleanDigits
     }
 
+    /// Whether a 777000 message is a login code (not Telegram's "new login" notice), as
+    /// `inspectIncomingServiceMessage` decides, without recording the code. The login alerts use it.
+    public static func isLoginCodeMessage(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        if Self.newLoginIgnoreTerms.contains(where: { lower.contains($0) }) {
+            return false
+        }
+        guard let codeRange = Self.otpCodeRange(in: text) else {
+            return false
+        }
+        let digits = text[codeRange].filter { $0.isNumber }
+        return digits.count >= 5 && digits.count <= 6
+    }
+
     public func activeOtpCodes(now: Date = Date()) -> [String] {
         lock.lock()
         pruneExpiredLocked(now: now)
