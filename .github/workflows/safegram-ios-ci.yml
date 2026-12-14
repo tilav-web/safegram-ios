@@ -249,8 +249,20 @@ jobs:
             --xcodeManagedCodesigning \
             --disableExtensions \
             --disableProvisioningProfiles \
+            --outputBuildArtifactsPath artifacts \
             --buildNumber=13500 \
             --configuration=debug_sim_arm64
+          # The simulator .ipa is a zip with Payload/Telegram.app: unzip it and drag the .app onto a booted
+          # simulator (or `xcrun simctl install booted Telegram.app`). Apple Silicon Macs only (arm64).
+          mkdir -p sim && (cd sim && unzip -q ../artifacts/Telegram.ipa) && (cd sim/Payload && zip -qry ../../artifacts/Safegram-Simulator-arm64.app.zip Telegram.app)
+
+      - name: Upload Safegram simulator app
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.build_target == 'simulator' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Safegram-Simulator-arm64
+          path: artifacts/Safegram-Simulator-arm64.app.zip
+          retention-days: 14
 
       - name: Save Bazel disk cache (Full Build - even on partial failure)
         if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.build_target != 'tests_only' }}
