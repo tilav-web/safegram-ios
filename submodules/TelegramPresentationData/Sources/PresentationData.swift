@@ -141,24 +141,24 @@ public func dictFromLocalization(_ value: Localization) -> [String: String] {
     for entry in value.entries {
         switch entry {
             case let .string(key, value):
-                dict[key] = safegramRebrandString(value)
+                dict[key] = safegramRebrandString(value, key: key)
             case let .pluralizedString(key, zero, one, two, few, many, other):
                 if let zero = zero {
-                    dict["\(key)_zero"] = safegramRebrandString(zero)
+                    dict["\(key)_zero"] = safegramRebrandString(zero, key: key)
                 }
                 if let one = one {
-                    dict["\(key)_1"] = safegramRebrandString(one)
+                    dict["\(key)_1"] = safegramRebrandString(one, key: key)
                 }
                 if let two = two {
-                    dict["\(key)_2"] = safegramRebrandString(two)
+                    dict["\(key)_2"] = safegramRebrandString(two, key: key)
                 }
                 if let few = few {
-                    dict["\(key)_3_10"] = safegramRebrandString(few)
+                    dict["\(key)_3_10"] = safegramRebrandString(few, key: key)
                 }
                 if let many = many {
-                    dict["\(key)_many"] = safegramRebrandString(many)
+                    dict["\(key)_many"] = safegramRebrandString(many, key: key)
                 }
-                dict["\(key)_any"] = safegramRebrandString(other)
+                dict["\(key)_any"] = safegramRebrandString(other, key: key)
         }
     }
     return dict

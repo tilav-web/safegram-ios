@@ -1855,9 +1855,14 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
                     },
                     action: { _, f in
-                        f(.default)
+                        // The sheet is presented in the app's root window, which iOS always keeps below the keyboard:
+                        // with the keyboard up it opened behind it, invisible. Close the keyboard first.
+                        f(.dismissWithoutContent)
+                        controllerInteraction.dismissTextInput()
                         let vc = makeSafegramEditHistoryController(context: context, currentText: message.text, history: editHistory)
-                        controllerInteraction.presentController(vc, nil)
+                        DispatchQueue.main.async {
+                            controllerInteraction.presentController(vc, nil)
+                        }
                     }
                 )))
             }

@@ -33,7 +33,26 @@ private let safegramPreservedTelegramTerms: [String] = [
     "t.me"
 ]
 
-public func safegramRebrandString(_ input: String) -> String {
+// Strings that name Telegram's own services and open them (telegram.org FAQ, the @TelegramTips channel,
+// Telegram Business). They stay "Telegram" in every language: the phrase list above only catches English
+// word order, while e.g. Uzbek says "Telegram haqida savollar" / "Telegram funksiyalari" / "Telegram Biznes".
+// Settings.TipsUsername is a username the app resolves: rebranding it would open a different channel.
+private let safegramPreservedTelegramKeys: Set<String> = [
+    "Settings.FAQ",
+    "Settings.FAQ_URL",
+    "Settings.FAQ_Intro",
+    "Settings.Tips",
+    "Settings.TipsUsername",
+    "Settings.Business",
+    "Premium.Business",
+    "Business.Title",
+    "ChatbotSetup.ErrorBotNotBusinessCapable"
+]
+
+public func safegramRebrandString(_ input: String, key: String? = nil) -> String {
+    if let key = key, safegramPreservedTelegramKeys.contains(key) {
+        return input
+    }
     guard input.contains("Telegram") || input.contains("Телеграм") else {
         return input
     }

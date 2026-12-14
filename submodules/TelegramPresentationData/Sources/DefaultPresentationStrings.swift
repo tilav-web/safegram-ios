@@ -45,7 +45,7 @@ public let defaultPresentationStrings: PresentationStrings = {
     let rawDict = (NSDictionary(contentsOf: URL(fileURLWithPath: getAppBundle().path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: "en")!)) as? [String: String]) ?? [:]
     var rebranded: [String: String] = Dictionary(minimumCapacity: rawDict.count)
     for (k, v) in rawDict {
-        rebranded[k] = safegramRebrandString(v)
+        rebranded[k] = safegramRebrandString(v, key: k)
     }
     return PresentationStrings(primaryComponent: PresentationStrings.Component(languageCode: "en", localizedName: "English", pluralizationRulesCode: nil, dict: rebranded), secondaryComponent: nil, groupingSeparator: "")
 }()
