@@ -87,10 +87,27 @@ private func safegramPostTranslationNotice(reason: String) {
 /// `composeAIMessage` for the translation sheet (`TextProcessingScreen`): a plain translation (no emojify, no style)
 /// for an account that `safegramUsesFreeTranslation` goes through `SafegramTranslator` (a rich message as its page's
 /// text); everything else, and every Premium account, goes to Telegram as upstream.
+///
+/// A styled or emojified translation is Telegram's AI, which allows an account without Premium only a few a day
+/// (`.nonPremiumFlood`, the sheet's "Daily limit reached" Premium toast). Past that limit it falls back to the plain
+/// free translation, so the text is still translated and the toast is not shown.
 public func safegramComposeAIMessage(context: AccountContext, text: ComposedRichMessage, mode: TelegramComposeAIMessageMode, fromLang: String?) -> Signal<TelegramAIComposeMessageResult, TelegramAIComposeMessageError> {
-    guard safegramUsesFreeTranslation(context: context), case let .translate(toLanguage, emojify, style) = mode, !emojify, style == .neutral else {
+    guard safegramUsesFreeTranslation(context: context), case let .translate(toLanguage, emojify, style) = mode else {
         return context.engine.messages.composeAIMessage(text: text, mode: mode)
     }
+    if emojify || style != .neutral {
+        return context.engine.messages.composeAIMessage(text: text, mode: mode)
+        |> `catch` { error -> Signal<TelegramAIComposeMessageResult, TelegramAIComposeMessageError> in
+            if case .nonPremiumFlood = error {
+                return safegramFreeComposeTranslation(text: text, fromLang: fromLang, toLang: toLanguage)
+            }
+            return .fail(error)
+        }
+    }
+    return safegramFreeComposeTranslation(text: text, fromLang: fromLang, toLang: toLanguage)
+}
+
+private func safegramFreeComposeTranslation(text: ComposedRichMessage, fromLang: String?, toLang toLanguage: String) -> Signal<TelegramAIComposeMessageResult, TelegramAIComposeMessageError> {
     let plainText: String
     switch text {
     case .empty:

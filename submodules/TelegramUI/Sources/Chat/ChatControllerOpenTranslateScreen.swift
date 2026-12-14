@@ -88,10 +88,12 @@ extension ChatControllerImpl {
                         canCopy: canCopy,
                         fromLanguage: language,
                         ignoredLanguages: translationSettings.ignoredLanguages,
-                        translateChat: { [weak self] _, toLang in
+                        // Safegram: no "Translate Entire Chat" (whole chats are never translated, see
+                        // `safegramTranslatesWholeChats`).
+                        translateChat: safegramTranslatesWholeChats() ? { [weak self] _, toLang in
                             self?.interfaceInteraction?.changeTranslationLanguage(toLang)
                             self?.interfaceInteraction?.toggleTranslation(.translated)
-                        },
+                        } : nil,
                         pushController: { [weak self] c in
                             self?.effectiveNavigationController?._keepModalDismissProgress = true
                             self?.push(c)
@@ -120,13 +122,13 @@ extension ChatControllerImpl {
                                     return true
                             }), in: .current)
                         } : nil,
-                        translateChat: { [weak self] toLang in
+                        translateChat: safegramTranslatesWholeChats() ? { [weak self] toLang in
                             guard let self else {
                                 return
                             }
                             self.interfaceInteraction?.changeTranslationLanguage(toLang)
                             self.interfaceInteraction?.toggleTranslation(.translated)
-                        }
+                        } : nil
                     ))
                 }
             }

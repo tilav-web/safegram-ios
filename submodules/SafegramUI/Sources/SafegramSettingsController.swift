@@ -96,7 +96,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
 
     case localHistoryHeader(PresentationTheme, String)
     case antiDelete(PresentationTheme, String, String, Bool)
-    case clearPreservedDeleted(PresentationTheme, String)
+    case clearPreservedDeleted(PresentationTheme, String, String)
     case editHistory(PresentationTheme, String, String, Bool)
     case saveViewOnce(PresentationTheme, String, String, Bool)
     case localHistoryInfo(PresentationTheme, String)
@@ -177,7 +177,7 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let (.hiddenChatsInfo(t1, s1), .hiddenChatsInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.localHistoryHeader(t1, s1), .localHistoryHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.antiDelete(t1, s1, d1, b1), .antiDelete(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.clearPreservedDeleted(t1, s1), .clearPreservedDeleted(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.clearPreservedDeleted(t1, s1, v1), .clearPreservedDeleted(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.editHistory(t1, s1, d1, b1), .editHistory(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.saveViewOnce(t1, s1, d1, b1), .saveViewOnce(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.localHistoryInfo(t1, s1), .localHistoryInfo(t2, s2)): return t1 === t2 && s1 == s2
@@ -245,8 +245,8 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleAntiDelete(v)
             })
-        case let .clearPreservedDeleted(_, title):
-            return ItemListActionItem(presentationData: presentationData, title: title, kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+        case let .clearPreservedDeleted(_, title, count):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: count, sectionId: self.section, style: .blocks, action: {
                 arguments.clearPreservedDeleted()
             })
         case let .editHistory(_, title, subtitle, value):
@@ -281,16 +281,7 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
     let theme = presentationData.theme
     var entries: [SafegramSettingsEntry] = []
 
-    // 1. Security Section
-    entries.append(.securityHeader(theme, SafegramConfig.tr(uz: "XAVFSIZLIK VA QALQONLAR", ru: "БЕЗОПАСНОСТЬ И ЩИТЫ", en: "SECURITY SHIELDS", lang: lang)))
-    entries.append(.securityInfo(theme, SafegramConfig.tr(
-        uz: "Fishingdan himoya doim yoqiq va uni o'chirib bo'lmaydi: Telegram (777000) chatidagi login kodlari skrinshot, ekran yozuvi va translyatsiyada ko'rinmaydi; 777000 login kodini matn yoki rasm (skrinshot) orqali boshqa chatga yuborish va 777000 xabarlarini uzatish bloklanadi; zararli .mobileconfig va MDM profillari bloklanadi; 5 soniyalik bank karta qalqoni ishlaydi. Kiruvchi xavfli fayl faqat shu qurilmada zararsizlantiriladi va ogohlantirish ko'rsatiladi.",
-        ru: "Защита от фишинга всегда включена и не отключается: коды входа в чате Telegram (777000) не видны на скриншотах, записи и трансляции экрана; отправка кода 777000 текстом или фото (скриншотом) в другие чаты и пересылка сообщений 777000 блокируются; опасные .mobileconfig и MDM-профили блокируются; работает 5-секундный щит переводов по картам. Опасный входящий файл обезвреживается только на этом устройстве, с предупреждением.",
-        en: "Phishing protection is always on and cannot be switched off: login codes in the Telegram (777000) chat are blank in screenshots, screen recordings and mirroring; sending a 777000 login code to other chats as text or a photo (screenshot), and forwarding 777000 messages, is blocked; dangerous .mobileconfig and MDM profiles are blocked; the 5-second bank card guard is active. A dangerous incoming file is sanitized on this device only, with a warning.",
-        lang: lang
-    )))
-
-    // 2. Ghost Mode
+    // 1. Ghost Mode (phishing protection is always on and needs no explanation here)
     if SafegramConfig.stealthFeaturesAvailable {
         entries.append(.ghostHeader(theme, SafegramConfig.tr(uz: "SHARPA REJIMI", ru: "РЕЖИМ НЕВИДИМКИ", en: "GHOST MODE", lang: lang)))
         let ghostOn = cfg.isGhostModeActive
@@ -357,18 +348,22 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         entries.append(.antiDelete(
             theme,
             SafegramConfig.tr(uz: "O'chirilgan xabarlarni saqlash", ru: "Анти-удаление сообщений", en: "Save Deleted Messages", lang: lang),
-            SafegramConfig.tr(uz: "Suhbatdosh o'chirgan xabar shu qurilmada qoladi va vaqti yonida 🗑 belgisi bilan ko'rsatiladi. Suhbatdoshga xabar berilmaydi.", ru: "Сообщение, удалённое собеседником, остаётся на этом устройстве и помечается 🗑 рядом со временем. Собеседник об этом не узнает.", en: "A message the other side deletes stays on this device, marked 🗑 next to its time. The other side is not notified.", lang: lang),
+            SafegramConfig.tr(uz: "Suhbatdosh o'chirgan xabarlar sizda qoladi", ru: "Удалённые собеседником сообщения останутся у вас", en: "Messages the other side deletes stay with you", lang: lang),
             cfg.isAntiDeleteEnabled
         ))
+        // Shown only while there is something to clear: a plain row with the count on the right.
         let preservedCount = SafegramHistoryManager.shared.preservedDeletedCount
-        entries.append(.clearPreservedDeleted(
-            theme,
-            SafegramConfig.tr(uz: "Saqlangan o'chirilgan xabarlarni tozalash (\(preservedCount))", ru: "Очистить сохранённые удалённые сообщения (\(preservedCount))", en: "Clear Saved Deleted Messages (\(preservedCount))", lang: lang)
-        ))
+        if preservedCount > 0 {
+            entries.append(.clearPreservedDeleted(
+                theme,
+                SafegramConfig.tr(uz: "Saqlanganlarni tozalash", ru: "Очистить сохранённые", en: "Clear Saved Messages", lang: lang),
+                "\(preservedCount)"
+            ))
+        }
         entries.append(.editHistory(
             theme,
             SafegramConfig.tr(uz: "Tahrirlangan xabarlar tarixi", ru: "История изменений", en: "Edited Messages History", lang: lang),
-            SafegramConfig.tr(uz: "Xabar tahrirlanganda avvalgi matni shu qurilmada saqlanadi (oxirgi 2000 ta xabar). Ko'rish uchun xabarni bosib turing. Yozgan odamga xabar berilmaydi.", ru: "При правке сообщения прежний текст сохраняется на этом устройстве (последние 2000 сообщений). Чтобы посмотреть, удерживайте сообщение. Автор об этом не узнает.", en: "When a message is edited, its earlier text is kept on this device (the last 2000 messages). Press and hold the message to see it. The author is not notified.", lang: lang),
+            SafegramConfig.tr(uz: "Avvalgi matnni ko'rish uchun xabarni bosib turing", ru: "Удерживайте сообщение, чтобы увидеть прежний текст", en: "Press and hold a message to see its earlier text", lang: lang),
             cfg.isEditHistoryEnabled
         ))
         entries.append(.saveViewOnce(
@@ -378,9 +373,9 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
             cfg.isSaveViewOnceEnabled
         ))
         entries.append(.localHistoryInfo(theme, SafegramConfig.tr(
-            uz: "Bu funksiyalar faqat shu qurilmada ishlaydi: saqlangan nusxalar boshqa qurilmalaringizga, Telegram yoki Safegram serveriga yuborilmaydi. Tozalash belgilarni o'chiradi; xohlasangiz, saqlangan xabarlarni shu qurilmadan ham o'chirishingiz mumkin.",
-            ru: "Эти функции работают только на этом устройстве: сохранённые копии не отправляются ни на ваши другие устройства, ни на серверы Telegram или Safegram. Очистка убирает отметки; при желании сохранённые сообщения можно удалить и с этого устройства.",
-            en: "These features work on this device only: the kept copies are not sent to your other devices or to Telegram's or Safegram's servers. Clearing removes the markers; you can also remove the kept messages from this device.",
+            uz: "Hammasi faqat shu qurilmada saqlanadi. Suhbatdoshga xabar berilmaydi.",
+            ru: "Всё хранится только на этом устройстве. Собеседник об этом не узнает.",
+            en: "Everything is kept on this device only. The other side is not notified.",
             lang: lang
         )))
     }
@@ -529,9 +524,9 @@ private func presentSafegramClearPreservedDeleted(context: AccountContext, prese
     actions.append(TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}))
 
     let text = SafegramConfig.tr(
-        uz: "«Faqat belgilarni tozalash»: saqlangan xabarlar chatlarda qoladi, faqat 🗑 belgisi va ularning ro'yxati o'chadi.\n\n«Qurilmadan o'chirish»: shu hisobda saqlangan xabarlar shu qurilmadan butunlay o'chiriladi. Ular serverda allaqachon o'chirilgan, hech narsa yuborilmaydi va buni qaytarib bo'lmaydi.",
-        ru: "«Только убрать отметки»: сохранённые сообщения остаются в чатах, исчезают лишь значок 🗑 и их список.\n\n«Удалить с устройства»: сохранённые сообщения этого аккаунта будут удалены с этого устройства. На сервере они уже удалены, ничего не отправляется, отменить нельзя.",
-        en: "\"Clear Markers Only\": the kept messages stay in their chats; only the 🗑 marker and their list go away.\n\n\"Delete from This Device\": this account's kept messages are removed from this device. They are already deleted on the server; nothing is sent, and this cannot be undone.",
+        uz: "«Faqat belgilarni tozalash»: saqlangan xabarlar chatlarda qoladi, faqat o'chirilganlik belgisi va ularning ro'yxati o'chadi.\n\n«Qurilmadan o'chirish»: shu hisobda saqlangan xabarlar shu qurilmadan butunlay o'chiriladi. Ular serverda allaqachon o'chirilgan, hech narsa yuborilmaydi va buni qaytarib bo'lmaydi.",
+        ru: "«Только убрать отметки»: сохранённые сообщения остаются в чатах, исчезают лишь значок удаления и их список.\n\n«Удалить с устройства»: сохранённые сообщения этого аккаунта будут удалены с этого устройства. На сервере они уже удалены, ничего не отправляется, отменить нельзя.",
+        en: "\"Clear Markers Only\": the kept messages stay in their chats; only the deleted marker and their list go away.\n\n\"Delete from This Device\": this account's kept messages are removed from this device. They are already deleted on the server; nothing is sent, and this cannot be undone.",
         lang: lang
     )
     present(textAlertController(context: context, title: SafegramConfig.tr(uz: "Saqlangan o'chirilgan xabarlar (\(totalCount))", ru: "Сохранённые удалённые сообщения (\(totalCount))", en: "Saved Deleted Messages (\(totalCount))", lang: lang), text: text, actions: actions, actionLayout: .vertical))

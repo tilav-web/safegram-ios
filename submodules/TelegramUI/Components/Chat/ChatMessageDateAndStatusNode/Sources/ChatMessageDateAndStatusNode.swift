@@ -334,6 +334,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
     private var clockMinNode: ASImageNode?
     private let dateNode: TextNode
     private var impressionIcon: ASImageNode?
+    private var safegramDeletedIcon: ASImageNode?
     private var reactionNodes: [MessageReaction.Reaction: StatusReactionNode] = [:]
     private let reactionButtonsContainer = ReactionButtonsAsyncLayoutContainer()
     private var reactionButtonNode: HighlightTrackingButtonNode?
@@ -395,6 +396,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         
         var currentBackgroundNode = self.backgroundNode
         var currentImpressionIcon = self.impressionIcon
+        var currentSafegramDeletedIcon = self.safegramDeletedIcon
         var currentRepliesIcon = self.repliesIcon
         var currentStarsIcon = self.starsIcon
 
@@ -606,7 +608,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 }
             }
             
-            var updatedDateText = arguments.dateText
+            let (safegramDateText, safegramIsDeleted) = safegramParseDeletedMessageMarker(arguments.dateText)
+            var updatedDateText = safegramDateText
             if arguments.edited {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
@@ -643,6 +646,27 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                 impressionWidth = impressionSize.width + 3.0
             } else {
                 currentImpressionIcon = nil
+            }
+
+            // Safegram: Anti-Delete's icon, first before the time. Its width goes into impressionWidth, which every
+            // frame after it (the views eye, the time, the checks, the node's width) already counts.
+            var safegramDeletedImage: UIImage?
+            var safegramDeletedSize = CGSize()
+            var safegramDeletedWidth: CGFloat = 0.0
+            if safegramIsDeleted, let image = safegramDeletedMessageIcon(color: safegramDeletedMarkerColor, fontSize: dateFont.pointSize) {
+                if currentSafegramDeletedIcon == nil {
+                    let iconNode = ASImageNode()
+                    iconNode.isLayerBacked = true
+                    iconNode.displayWithoutProcessing = true
+                    iconNode.displaysAsynchronously = false
+                    currentSafegramDeletedIcon = iconNode
+                }
+                safegramDeletedImage = image
+                safegramDeletedSize = image.size
+                safegramDeletedWidth = safegramDeletedSize.width + 3.0
+                impressionWidth += safegramDeletedWidth
+            } else {
+                currentSafegramDeletedIcon = nil
             }
             
             var repliesIconSize = CGSize()
@@ -1201,8 +1225,25 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
                         
                         let _ = dateApply()
                         
+                        if let currentSafegramDeletedIcon = currentSafegramDeletedIcon {
+                            let deletedIconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - safegramDeletedSize.height) / 2.0)), size: safegramDeletedSize)
+                            if currentSafegramDeletedIcon.image !== safegramDeletedImage {
+                                currentSafegramDeletedIcon.image = safegramDeletedImage
+                            }
+                            if currentSafegramDeletedIcon.supernode == nil {
+                                strongSelf.safegramDeletedIcon = currentSafegramDeletedIcon
+                                strongSelf.addSubnode(currentSafegramDeletedIcon)
+                                currentSafegramDeletedIcon.frame = deletedIconFrame
+                            } else {
+                                animation.animator.updateFrame(layer: currentSafegramDeletedIcon.layer, frame: deletedIconFrame, completion: nil)
+                            }
+                        } else if let safegramDeletedIcon = strongSelf.safegramDeletedIcon {
+                            safegramDeletedIcon.removeFromSupernode()
+                            strongSelf.safegramDeletedIcon = nil
+                        }
+
                         if let currentImpressionIcon = currentImpressionIcon {
-                            let impressionIconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - impressionSize.height) / 2.0)), size: impressionSize)
+                            let impressionIconFrame = CGRect(origin: CGPoint(x: leftOffset + leftInset + backgroundInsets.left + safegramDeletedWidth, y: backgroundInsets.top + 1.0 + offset + verticalInset + floor((date.size.height - impressionSize.height) / 2.0)), size: impressionSize)
                             currentImpressionIcon.displaysAsynchronously = false
                             if currentImpressionIcon.image !== impressionImage {
                                 currentImpressionIcon.image = impressionImage
