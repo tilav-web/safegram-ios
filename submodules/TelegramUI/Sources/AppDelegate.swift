@@ -44,6 +44,7 @@ import MediaEditor
 import TelegramUIDeclareEncodables
 import ContextMenuScreen
 import SafegramCore
+import SafegramUI
 import MetalEngine
 import RecaptchaEnterprise
 import NavigationBarNode
@@ -2280,6 +2281,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         self.maybeCheckForUpdates()
         self.startSafegramForegroundSync()
+        SafegramForceUpdateUI.shared.check() // Safegram: forced update
         
         SharedDisplayLinkDriver.shared.updateForegroundState(self.isActiveValue)
         
