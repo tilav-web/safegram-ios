@@ -903,12 +903,6 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
     return signal
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
-            if SafegramConfig.shared.isHideRead && SafegramConfig.shared.isAutoMarkReadOnReplyEnabled && !scheduledBatch {
-                if let topIndex = transaction.getTopPeerMessageIndex(peerId: peerId) {
-                    SafegramConfig.shared.markPeerForceReadOnce(peerId.toInt64())
-                    _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: account.stateManager, index: topIndex)
-                }
-            }
             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)
             var ephemeralMessageIds: [MessageId] = []
             var normalMessages: [(Bool, EnqueueMessage)] = []

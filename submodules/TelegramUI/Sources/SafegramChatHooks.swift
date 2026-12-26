@@ -13,49 +13,7 @@ import ChatControllerInteraction
 import SafegramCore
 
 // Safegram logic for the chat screen, called from one-line hooks in upstream files (see ios/SAFEGRAM_HOOKS.md):
-// Ghost Mode's "Mark as read now" message context item, Ghost Mode's hold on mention "seen" syncs, and the chat's
-// translation notices (rate limit, on-device only).
-
-// MARK: - Ghost Mode
-
-/// "Mark as read now" for the message context menu while Hide Read is on: reads the chat once, sending the read
-/// receipt (`TelegramEngine.Messages.safegramForceReadPeer`). Nil when Hide Read is off or in Saved Messages.
-func safegramGhostMarkReadContextItem(context: AccountContext, peerId: EnginePeer.Id, controllerInteraction: ChatControllerInteraction, lang: String) -> ContextMenuItem? {
-    guard SafegramConfig.shared.isHideRead, peerId != context.account.peerId else {
-        return nil
-    }
-    return .action(ContextMenuActionItem(
-        text: SafegramConfig.tr(uz: "Hozir o'qilgan deb belgilash", ru: "Отметить прочитанным сейчас", en: "Mark as Read Now", lang: lang),
-        icon: { theme in
-            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/MarkAsRead"), color: theme.contextMenu.primaryColor)
-        },
-        action: { [weak controllerInteraction] _, f in
-            f(.default)
-            let _ = (context.engine.messages.safegramForceReadPeer(peerId: peerId)
-            |> deliverOnMainQueue).startStandalone(next: { didRead in
-                guard didRead, let controllerInteraction = controllerInteraction else {
-                    return
-                }
-                let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                let text = SafegramConfig.tr(
-                    uz: "Chat o'qilgan deb belgilandi. Sharpa rejimi yoqiq qoladi.",
-                    ru: "Чат отмечен прочитанным. Режим невидимки остаётся включённым.",
-                    en: "Chat marked as read. Ghost Mode stays on.",
-                    lang: lang
-                )
-                controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), nil)
-            })
-        }
-    ))
-}
-
-/// Whether the chat may tell the server that visible mentions were seen (`updateMarkMentionsSeenForMessageIds`):
-/// not while Hide Read is on. Seeing a mention is reading it, and for a mentioned voice or video message the server
-/// also reports it as played to its sender. The mentions stay scheduled (and the badge stays) until Hide Read is off,
-/// as unread messages do.
-func safegramAllowsMentionSeenSync() -> Bool {
-    return !SafegramConfig.shared.isHideRead
-}
+// the chat's translation notices (rate limit, on-device only).
 
 // MARK: - Translation notices
 

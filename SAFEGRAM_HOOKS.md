@@ -66,7 +66,6 @@ on a branch of `main` (both histories are in this repo, so the 3-way blobs exist
 | `submodules/TranslateUI/BUILD:45` | dep SafegramCore | free translation (`SafegramTranslator`) |
 | `submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/BUILD:17` | dep SafegramCore | |
 | `submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/BUILD:31` | dep SafegramCore | Anti-Delete marker |
-| `submodules/TelegramUI/Components/ChatTitleView/BUILD:39` | dep SafegramCore | Ghost Mode title indicator |
 | `submodules/TelegramUI/Components/ChatList/ChatListV2Screen/BUILD:20` | deps SafegramCore, SafegramUI | |
 | `submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD:14` | deps AlertUI, SafegramCore, SafegramUI | |
 | `submodules/TelegramUI/Components/Stories/StoryContainerScreen/BUILD` (end of the library's `deps`) | dep SafegramUI | the 888000 story ring opens Safegram's viewer (`OpenStories.swift`). No cycle: SafegramUI's deps (SafegramCore, TelegramCore, AccountContext, Display, ASDK, TelegramPresentationData, PresentationDataUtils, ItemListUI, UndoUI, SwiftSignalKit, TelegramAudio, AppBundle, ItemListPeerItem, TelegramStringFormatting) are all deps of StoryContainerScreen already or below it, checked 2026-12-12 |
@@ -91,35 +90,24 @@ TelegramCore files are exempt from the Postbox import check. Never add UIKit/Dis
 | File:line | Hook | Safegram API | Inline |
 |---|---|---|---|
 | `PendingMessages/EnqueueMessage.swift:776-886` | `enqueueMessages` filters outgoing messages: blocks 777000 OTP leaks (text, screenshots), hazardous files to others, forwards of 777000; posts `.safegramThreatAlertTriggered` | `SafegramLinkSecurity.shouldBlockOutgoingTextForOtpLeak`, `SafegramFileShield.inspectFile/sha256Hex`, `SafegramPhotoShield.containsActiveOtpSync`, `SafegramConfig.tr` | **~110** (not extracted: OTP code, see "Skipped") |
-| `PendingMessages/EnqueueMessage.swift:902` | Hide Read + mark-read on reply (always on since 2026-12-12, not a setting: Telegram rules): forces one read of the chat | `SafegramConfig.isHideRead/isAutoMarkReadOnReplyEnabled/markPeerForceReadOnce` | 6 |
 | `PendingMessages/PendingMessageUploadedContent.swift:818-865` | `safegramCheckOutgoingImageResourceForOtp`: OCR of an outgoing photo for a live OTP; deletes the message and fails the upload | `SafegramPhotoShield.containsActiveOtpSync`, `.safegramThreatAlertTriggered` | **~48** (not extracted: OTP code) |
 | `PendingMessages/PendingMessageUploadedContent.swift:219,221,264,276,346` | `accountPeerId:` threaded into `uploadedMediaImageContent` / `uploadedMediaFileContent` | — | signature change |
 | `PendingMessages/PendingMessageUploadedContent.swift:896,1007,1333-1345` | image upload paths go through the OTP check; `uploadedMediaFileContent` split into a check + `uploadedMediaFileContentImpl` | as above | ~25 |
-| `State/ManagedAutoremoveMessageOperations.swift:83` | Save View-Once: skip autoremove of view-once media only | `SafegramConfig.isSaveViewOnceEnabled` | 3 |
-| `State/ManagedLocalInputActivities.swift:179` | Hide Typing: send no typing | `SafegramConfig.isHideTyping` | 3 |
-| `State/ManagedAccountPresence.swift:26` (`AccountPresenceManagerImpl.init`) | Ghost Mode Hide Online: the account reports itself offline while it is on (`account.updateStatus(offline: true)`, no online keepalive) | `safegramFilteredOnlinePresence` (Sources/Safegram/SafegramCoreOperationHooks.swift) → `SafegramConfig.isHideOnline` | 1 |
-| `State/ManagedSynchronizeConsumeMessageContentsOperations.swift:134` | Hide Voice Read / Save View-Once: which consumed ids are reported | `safegramConsumeMessageIdsToSynchronize` (Sources/Safegram/SafegramCoreOperationHooks.swift) | 3 (extracted) |
-| `State/ManagedSynchronizeViewStoriesOperations.swift:137` | Hide Stories: no seen-stories push | `SafegramConfig.isHideStories` | 3 |
 | `State/Sync/StateReplay+Messages.swift:132-143` | `applyAddMessages`: 777000 OTP capture (inline) + incoming threat shield (local sanitize, alert; no report, no server delete) | `SafegramLinkSecurity.inspectIncomingServiceMessage`; `ReplayContext.safegramApplyIncomingThreatShield` (Sources/Safegram/SafegramStateReplayHooks.swift) | 12 (threat part extracted) |
 | `State/Sync/StateReplay+Messages.swift:342-346` | `applyDeleteMessagesWithGlobalIds`: Anti-Delete | `ReplayContext.safegramApplyAntiDeleteMessagesWithGlobalIds` | 5 (extracted) |
 | `State/Sync/StateReplay+Messages.swift:363-366` | `applyDeleteMessages`: Anti-Delete | `ReplayContext.safegramApplyAntiDeleteMessages` | 4 (extracted) |
-| `State/Sync/StateReplay+Messages.swift:387-392` | `applyEditMessage`: Save View-Once keeps secret media from expiring | `SafegramConfig.isSaveViewOnceEnabled` | 6 |
 | `State/Sync/StateReplay+Messages.swift:395-403` | `applyEditMessage`: Edit History records the old text (keyed by account: `accountId: accountPeerId.toInt64()`, added 2026-12-11) | `SafegramHistoryManager.recordOriginalBeforeEdit` | 9 |
 | `TelegramEngine/AccountData/RegisterNotificationToken.swift:27,57-69` | APNs token: WebPush (type 10) → APNs bridge, SimplePush (type 4) fallback, unregister both; the registration request became a `primaryRegister` closure | `safegramUnregisterWebPushTokens`, `safegramRegisterApsTokenViaWebPushBridge` (SafegramCoreOperationHooks.swift) → `SafegramSyncService.registerWebPushBridge/cachedWebPushSubscriptionJson` | ~20 (extracted) |
-| `TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift:49` | Hide Read: no read push unless forced once | `SafegramConfig.isHideRead/consumeForceReadPeer` | 3 |
 | `TelegramEngine/Messages/DeleteMessagesInteractively.swift:42` | Anti-Delete: marks user's own deletions (keyed by account; remembered 10 min, across restarts) | `SafegramHistoryManager.markUserDeleted` | 3 |
 | `State/StoredMessageConfirmation.swift` (first line of `deleteStoredMessagesAsReceivedDeletion`) | Anti-Delete for a history fill's confirmation, the reset ghost tail and the live-location refetch: kept messages are not deleted | `safegramAntiDeleteFilterReceivedDeletion` (SafegramStateReplayHooks.swift) | 1 |
 | `State/Holes.swift:805` (`historyFillStore`, `reopenedIds`) | Anti-Delete: no hole reopened over a kept message (it would be fetched again forever) | `safegramIdsWithoutPreservedMessages` | 1 |
 | `State/HistoryViewStateValidation.swift:1048,1252,1707` | Anti-Delete for channel validation (old path, reply threads, Lean core path); a kept channel message is stamped with the current pts | `safegramAntiDeleteFilterReceivedDeletion` | 1 each |
 | `TelegramEngine/Messages/InstallInteractiveReadMessagesAction.swift:9-17` | 777000 OTP capture on store | `SafegramLinkSecurity.inspectIncomingServiceMessage` | 9 (OTP; left) |
-| `TelegramEngine/Messages/InstallInteractiveReadMessagesAction.swift:153,157` | Hide Read | `SafegramConfig.isHideRead` | 2 |
-| `TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift:10,22,57,118,180` | Save View-Once / Hide Voice Read; **re-indents ~25 upstream lines** (wrapped in `if !isHideVoiceRead` / `if !isSaveViewOnceEnabled`) | `SafegramConfig.isSaveViewOnceEnabled/isHideVoiceRead` | 8 + re-indent |
-| `TelegramEngine/Messages/Stories.swift:2112` | Hide Stories in `_internal_markStoryAsSeen` | `SafegramConfig.isHideStories` | 3 |
 | `Sources/Safegram/SafegramServiceInjector.swift` | Safegram-owned (service chat 888000 injection, story items) | — | — |
 | `Sources/Safegram/SafegramServiceChat.swift` | Safegram-owned (2026-12-11): `safegramDeleteServiceChat` (local clear of 888000 + out of the chat list), `safegramUpdateServiceStoryRing` / `safegramStartServiceStoryRingSync` (the 888000 ring: an inexact top story id 2 and max seen id 1 or 2 in Postbox, so its story stats give a coloured or grey ring; 888000 has no access hash, so Telegram's story sync never touches them) | — | — |
 | `Sources/Safegram/SafegramLoginAlerts.swift` | Safegram-owned (2026-12-14): login alerts: a login code arrived (top 777000 message, `SafegramLinkSecurity.isLoginCodeMessage`, no code in the text), a password-pending session ("Stop the attempt"), a new login; a "turn on two-step verification" button ("sgl:p") while the account has none. `safegramLoginAlertTriggers` (the 777000 top message and unconfirmed session reviews), `safegramCheckNewLogins` (`account.getAuthorizations`, compared with the current session; known hashes per account in UserDefaults, the first check silent), the alert with Terminate / It was me callback buttons ("sgl:t:" / "sgl:c:") posted to 888000, `safegramResolveLoginAlert`. `safegramEnsureServicePeer` is shared with the injector | — | — |
 | `Sources/Safegram/SafegramBroadcast.swift` | Safegram-owned (2026-12-14): "send to all chats". `safegramBroadcastTargets` (private chats with people that hold messages; no bots, deleted, service chats, Saved Messages, paid-message users), `safegramBroadcastSend` (a copy, `hideNames`, completes once sent or failed) | — | — |
-| `Sources/Safegram/SafegramMessageActions.swift` | Safegram-owned, called only from Safegram UI: `safegramForceReadPeer` (Ghost Mode "Mark as read now"), `safegramApplyPreservedMessagesCleanup` (Anti-Delete cleanup: local-only delete via `_internal_deleteMessages`, or an unchanged rewrite to drop the marker) | — | — |
+| `Sources/Safegram/SafegramMessageActions.swift` | Safegram-owned, called only from Safegram UI: `safegramApplyPreservedMessagesCleanup` (Anti-Delete cleanup: local-only delete via `_internal_deleteMessages`, or an unchanged rewrite to drop the marker) | — | — |
 | `Sources/Safegram/SafegramStateReplayHooks.swift` (Anti-Delete) | Safegram-owned. Since 2026-12-11 keys carry the account, and a kept message is rewritten unchanged (`safegramRefreshPreservedMessage`) so an open chat relayouts its bubble and shows the 🗑 marker. Since 2026-12-12 it also holds `safegramAntiDeleteFilterReceivedDeletion`, `safegramRewritePreservedMessage`, `safegramIdsWithoutPreservedMessages`; `SafegramHistoryManager` re-reads its store when the other process (app or notification extension) wrote (`safegram_history_generation` in the app group defaults) | — | — |
 
 ## Chat list (ChatListUI, ChatListV2Screen, filter tabs)
@@ -141,7 +129,6 @@ TelegramCore files are exempt from the Postbox import check. Never add UIKit/Dis
 | `ChatListUI/Sources/ChatListController.swift:884-889` | no folder context menu in archive / built-in tabs | — | 6 |
 | `ChatListUI/Sources/ChatListController.swift:3165,3193,4375,4399` | Safegram service peer (888000) opens Safegram stories viewer | `safegramServicePeerId` | 3 each |
 | `ChatListUI/Sources/ChatListController.swift:4048-4090` | archive gets built-in folder tabs; premium limit off in archive | `safegramArchiveFolderTabs` (ChatListUI/Sources/SafegramChatListHooks.swift) | ~30 (logic extracted; the `isArchiveMode` plumbing stays) |
-| `ChatListUI/Sources/ChatListController.swift:7285-7296` | Ghost Mode button in the root nav bar | `safegramToggleGhostMode` (SafegramChatListHooks.swift), `SafegramConfig.isGhostModeEnabled/isGhostModeActive` | 12 |
 | `ChatList/ChatListFilterTabContainerNode/Sources/ChatListFilterTabContainerNode.swift` (iconNode, `updateText(iconName:)`, `updateLayout`, `updateArea`, `filterCategoriesById` + `updatedChatListFilters` subscription, `safegramIconName(for:)` :795, balanced spacing ~1060) | folder tabs as icons | `safegramChatListTabIconName(categories:/title:)` (SafegramChatListTabIcons.swift, same module) | ~150 (UI node layout, intertwined; see "Skipped") |
 | `HorizontalTabsComponent/Sources/HorizontalTabsComponent.swift:240,1204-1545` | `Tab.Content.icon(String)` case + rendering | — | ~40 (generic feature) |
 | `ChatListV2Screen/Sources/ChatListV2Screen.swift:180,374` | stories observer property + removal | — | 4 |
@@ -162,14 +149,11 @@ use `.postbox`.
 | `TelegramUI/Sources/ChatHistoryViewForLocation.swift:118` | no business intro for 888000 | `safegramServicePeerId` | 1 |
 | `TelegramUI/Sources/ChatInterfaceStateInputPanels.swift` (`inputPanelForChatPresentationIntefaceState`, before `isPremiumRequiredForMessaging`) | 888000 is read-only, as Android's service user: no text field, attachments or voice; a red "Bu chatni o'chirish" button; tap → alert → pop + `safegramDeleteServiceChat`. Search and selection panels still come first | `safegramServiceChatInputPanel` / `SafegramServiceChatInputPanelNode` (TelegramUI/Sources/SafegramServiceChatInputPanelNode.swift) | 3 |
 | `Stories/StoryContainerScreen/Sources/OpenStories.swift` (`openPeerStoriesCustom`, first lines; `import SafegramUI`) | every "open this peer's stories" (chat list row avatar, chat title avatar, profile avatar, v1 and v2) opens Safegram's viewer for 888000, at the first unseen story | `presentSafegramServiceStories` (SafegramUI/Sources/SafegramServiceStoriesUI.swift) | 4 |
-| `TelegramUI/Sources/ChatInterfaceStateContextMenus.swift:1847-1886` | "Edit History" context item (a bottom action sheet since 2026-12-12; the Photo Lens item was removed); Ghost Mode "Mark as read now" (:1849, one line) | `SafegramHistoryManager.getEditHistory(accountId:…)`, `makeSafegramEditHistoryController`, `safegramGhostMarkReadContextItem` (TelegramUI/Sources/SafegramChatHooks.swift) | ~39 (skipped: Postbox `Message`/`MediaResource`) |
-| `TelegramUI/Sources/ChatHistoryListNode.swift:1305,2922` | Ghost Mode (Hide Read): visible mentions are not reported as seen (`updateMarkMentionsSeenForMessageIds`); they stay scheduled until Hide Read is off. Condition added to two existing `if`s | `safegramAllowsMentionSeenSync` (SafegramChatHooks.swift) | 0 (inline conditions) |
+| `TelegramUI/Sources/ChatInterfaceStateContextMenus.swift:1847-1886` | "Edit History" context item (a bottom action sheet since 2026-12-12; the Photo Lens item was removed) | `SafegramHistoryManager.getEditHistory(accountId:…)`, `makeSafegramEditHistoryController`, `safegramGhostMarkReadContextItem` (TelegramUI/Sources/SafegramChatHooks.swift) | ~39 (skipped: Postbox `Message`/`MediaResource`) |
 | `TelegramUI/Sources/ChatController.swift:7578` (`loadDisplayNode`) | translation notices (rate limit / on-device pair missing) shown as a toast in the visible chat; the observer lives as long as the controller (associated object) | `safegramInstallTranslationNoticeObserver` (SafegramChatHooks.swift), `.safegramTranslationNotice` | 1 |
 | `Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift:261` (last line of `stringForMessageTimestampStatus`) | Anti-Delete: an invisible marker before the time of a kept message; every other message's text is returned unchanged | `safegramDeletedMessageMarkerDateText` (ChatMessageDateAndStatusNode/Sources/SafegramDeletedMessageMarker.swift) → `SafegramHistoryManager.isMessagePreservedAfterDelete` | 1 |
 | `Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift` (`asyncLayout`: date text, after the impression icon, its apply) | Anti-Delete: strips the marker and draws a red trash icon before the time (`safegramDeletedIcon`), its width added to `impressionWidth` | `safegramParseDeletedMessageMarker`, `safegramDeletedMessageIcon` (SafegramDeletedMessageMarker.swift) | 4 |
-| `ChatTitleView/Sources/ChatTitleView.swift:767` (`updateStatus`, before `transitionToState`) | Ghost Mode: 👻 before a peer chat's subtitle ("last seen…", members) while Ghost Mode is on | `safegramGhostModeTitleState` (ChatTitleView/Sources/SafegramGhostModeTitle.swift) | 1 |
 | `TelegramUI/Sources/OpenChatMessage.swift:36-66` | File Shield blocks opening hazardous files | `SafegramFileShield.inspectFile/sha256Hex` | ~30 (skipped: `.postbox`) |
-| `TelegramUI/Sources/OpenChatMessage.swift:82` | Hide Stories: `readGlobally` | `SafegramConfig.isHideStories` | 1 |
 | `TelegramUI/Sources/SharedAccountContext.swift:2655-2660` | anti-phishing / shortener resolution in `openUserGeneratedUrl` | `safegramInterceptUserGeneratedUrl` (TelegramUI/Sources/SafegramUrlShieldHooks.swift) → `SafegramLinkSecurity.inspectUrl/isShortenerUrl/resolveRedirects` | 6 (extracted) |
 | `TelegramUI/Sources/ChatControllerNode.swift:1574` | 777000 chat capture-protected (`isSecret`) — **uncommitted, another agent** | `safegramShouldCaptureProtectChat` (TelegramUI/Sources/SafegramOtpCaptureProtection.swift) | 1 |
 | `Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift:43-50,466-474,491,511,543,904,936` | Free voice-to-text, no setting: Transcribe "A" always shown; free users get tinyasr, else Apple's on-device recognizer, never the server's trial or Premium prompt | `safegramOffersFreeTranscription()`, `serverTranscriptionUsable()` (same file) | 7 |
@@ -183,7 +167,7 @@ use `.postbox`.
 
 Live Text overlay of a chat photo (`RecognizedContentContainer`, shown with the gallery's Live Text button). Logic in
 `GalleryUI/Sources/SafegramRecognizedEntitiesNode.swift` (outlines + tap, translate) and
-`SafegramUI/Sources/SafegramEntityActions.swift` (action sheets, shared with Photo Lens). With no entity in the
+`SafegramUI/Sources/SafegramEntityActions.swift` (action sheets). With no entity in the
 recognized text `attach` returns nil and every hook below is a no-op.
 
 | File:line | Hook | Safegram API | Inline |
@@ -317,7 +301,7 @@ release (`-Osize`) CI build, since the crashes are release-only.
 | `TextFormat/Sources/GenerateTextEntities.swift`: `appendSafegramBankCardEntities` (private → internal) | `TextFormat/Sources/SafegramTextEntityHooks.swift` |
 | `TelegramPresentationData/Sources/PresentationData.swift`: `safegramPreservedTelegramTerms` + `safegramRebrandString` (50 lines) | `TelegramPresentationData/Sources/SafegramRebrand.swift` |
 | `ChatListFilterTabContainerNode.swift`: public `safegramChatListTabIconName(entry:filter:)` (40 lines) and the body of `safegramIconName(for:)` (shared `categories:` / `title:` helpers) | `ChatListFilterTabContainerNode/Sources/SafegramChatListTabIcons.swift` |
-| `ChatListController.swift`: archive folder tabs (42 lines), Ghost Mode toggle action (8 lines) | `ChatListUI/Sources/SafegramChatListHooks.swift` |
+| `ChatListController.swift`: archive folder tabs (42 lines) | `ChatListUI/Sources/SafegramChatListHooks.swift` |
 
 ## Removed hooks (file restored to upstream)
 
@@ -356,3 +340,18 @@ release (`-Osize`) CI build, since the crashes are release-only.
 - **MarkMessageContentAsConsumedInteractively**: the hook is a wrap (re-indentation) of upstream code, not logic to move.
   To shrink the diff, it could be rewritten with early `if` flags, but that is a behavioural rewrite, not an extraction.
 - **MakePresentationTheme**: another agent's uncommitted change; left alone.
+
+## 2026-12-26: App Store guideline 5.6 changes
+
+- **Removed:** Ghost Mode (read, online, typing, played, story view), Save View-Once, the unused Photo Lens screen and photo scam scan. The upstream files they hooked are back to upstream text. Do not bring them back behind a flag: Telegram API terms 1.4 and App Store 2.3.1.
+- **Anti-Delete** never keeps media with a view timer (`safegramCarryOutAntiDelete`).
+- **Debug menu closed:** no 10-tap triggers (`AuthorizationSequencePhoneEntryControllerNode`, `TelegramRootController`), `makeDebugSettingsController` returns nil, no `debug/crash_reports` link (`OpenUrl.swift`).
+- **Chat peek** (`TelegramUI/Sources/SafegramChatPeek.swift`): media opens inside the press-and-hold preview.
+
+| File | Hook | Safegram API |
+|---|---|---|
+| `TelegramUI/Sources/ChatControllerNode.swift` `hitTest`, `tapGesture` | touches on media reach it instead of opening the chat | `safegramPeekMediaHitTest` |
+| `TelegramUI/Sources/ChatController.swift` `openMessage` | media is presented above the peek; closing it does not read the chat; a file closes the peek | `safegramIsChatPeek`, `safegramClosePeekAfterOpening` |
+| same file, `openMessageContextMenu`, `updateMessageReaction`, `activateMessagePinch`, `canSetupReply` | off in the peek | `safegramIsChatPeek` |
+
+Playing a voice or video message in the peek sends the played receipt as usual. Keep it that way.

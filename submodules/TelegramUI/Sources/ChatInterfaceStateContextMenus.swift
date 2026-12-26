@@ -1846,7 +1846,6 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         
         if let message = messages.first, messages.count == 1 {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode
-            if let markReadItem = safegramGhostMarkReadContextItem(context: context, peerId: message.id.peerId, controllerInteraction: controllerInteraction, lang: lang) { actions.append(markReadItem) }
             let editHistory = SafegramHistoryManager.shared.getEditHistory(accountId: context.account.peerId.toInt64(), peerId: message.id.peerId.toInt64(), messageId: message.id.id)
             if !editHistory.isEmpty {
                 actions.append(.action(ContextMenuActionItem(

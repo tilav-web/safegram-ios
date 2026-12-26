@@ -2,14 +2,10 @@ import Foundation
 import Postbox
 internal import TelegramApi
 import SwiftSignalKit
-import SafegramCore
 
 func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
-            if SafegramConfig.shared.isSaveViewOnceEnabled && message.containsSecretMedia {
-                return
-            }
             var updateMessage = false
             var updatedAttributes = message.attributes
             
@@ -19,32 +15,30 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                         updatedAttributes[i] = ConsumableContentMessageAttribute(consumed: true)
                         updateMessage = true
                         
-                        if !SafegramConfig.shared.isHideVoiceRead {
-                            if message.id.peerId.namespace == Namespaces.Peer.SecretChat {
-                                if let state = transaction.getPeerChatState(message.id.peerId) as? SecretChatState {
-                                    var layer: SecretChatLayer?
-                                    switch state.embeddedState {
-                                        case .terminated, .handshake:
-                                            break
-                                        case .basicLayer:
-                                            layer = .layer8
-                                        case let .sequenceBasedLayer(sequenceState):
-                                            layer = sequenceState.layerNegotiationState.activeLayer.secretChatLayer
-                                    }
-                                    if let layer = layer {
-                                        var globallyUniqueIds: [Int64] = []
-                                        if let globallyUniqueId = message.globallyUniqueId {
-                                            globallyUniqueIds.append(globallyUniqueId)
-                                            let updatedState = addSecretChatOutgoingOperation(transaction: transaction, peerId: message.id.peerId, operation: SecretChatOutgoingOperationContents.readMessagesContent(layer: layer, actionGloballyUniqueId: Int64.random(in: Int64.min ... Int64.max), globallyUniqueIds: globallyUniqueIds), state: state)
-                                            if updatedState != state {
-                                                transaction.setPeerChatState(message.id.peerId, state: updatedState)
-                                            }
+                        if message.id.peerId.namespace == Namespaces.Peer.SecretChat {
+                            if let state = transaction.getPeerChatState(message.id.peerId) as? SecretChatState {
+                                var layer: SecretChatLayer?
+                                switch state.embeddedState {
+                                    case .terminated, .handshake:
+                                        break
+                                    case .basicLayer:
+                                        layer = .layer8
+                                    case let .sequenceBasedLayer(sequenceState):
+                                        layer = sequenceState.layerNegotiationState.activeLayer.secretChatLayer
+                                }
+                                if let layer = layer {
+                                    var globallyUniqueIds: [Int64] = []
+                                    if let globallyUniqueId = message.globallyUniqueId {
+                                        globallyUniqueIds.append(globallyUniqueId)
+                                        let updatedState = addSecretChatOutgoingOperation(transaction: transaction, peerId: message.id.peerId, operation: SecretChatOutgoingOperationContents.readMessagesContent(layer: layer, actionGloballyUniqueId: Int64.random(in: Int64.min ... Int64.max), globallyUniqueIds: globallyUniqueIds), state: state)
+                                        if updatedState != state {
+                                            transaction.setPeerChatState(message.id.peerId, state: updatedState)
                                         }
                                     }
                                 }
-                            } else {
-                                addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                             }
+                        } else {
+                            addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }
                 } else if let attribute = updatedAttributes[i] as? ConsumablePersonalMentionMessageAttribute, !attribute.consumed {
@@ -54,7 +48,6 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
             }
             
             let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
-            if !SafegramConfig.shared.isSaveViewOnceEnabled {
             for i in 0 ..< updatedAttributes.count {
                 if let attribute = updatedAttributes[i] as? AutoremoveTimeoutMessageAttribute {
                     if attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0 {
@@ -113,7 +106,6 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                         }
                     }
                 }
-            }
             }
             
             if updateMessage {
@@ -177,9 +169,6 @@ func _internal_markReactionsOrPollVotesAsSeenInteractively(postbox: Postbox, mes
 /// secret chat's read only consumes.
 func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: MessageId, consumeDate: Int32?) {
     if let message = transaction.getMessage(messageId) {
-        if SafegramConfig.shared.isSaveViewOnceEnabled && message.containsSecretMedia {
-            return
-        }
         let clearsReactionsAndVotes = messageId.peerId.namespace != Namespaces.Peer.SecretChat
         var updateMessage = false
         var updatedAttributes = message.attributes

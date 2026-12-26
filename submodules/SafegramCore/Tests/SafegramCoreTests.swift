@@ -123,25 +123,6 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(SafegramLinkSecurity.shared.inspectUrl("http://185.220.101.44/auth").isDangerous)
     }
 
-    func testPhotoScamDetectorMultilingualCategories() {
-        let fakeFine = SafegramPhotoShield.analyzeRecognizedText(
-            "IIV OGOHLANTIRISHI: Sizga 1 200 000 so'm jarima yozildi. 24 soat ichida to'lash uchun ilovani yuklab oling!"
-        )
-        XCTAssertTrue(fakeFine.isScam)
-        XCTAssertEqual(fakeFine.category, .fakeGovFine)
-
-        let fakePrize = SafegramPhotoShield.analyzeRecognizedText(
-            "Tabriklaymiz! Siz 10 mln so'm yutuq egasi bo'ldingiz! Yutuqni olish uchun karta raqam va sms kod kiriting"
-        )
-        XCTAssertTrue(fakePrize.isScam)
-        XCTAssertEqual(fakePrize.category, .fakePrize)
-
-        let ordinaryReceipt = SafegramPhotoShield.analyzeRecognizedText(
-            "Korzinka xarid cheki: Non 4 000 so'm, Sut 12 000 so'm. Xaridingiz uchun rahmat!"
-        )
-        XCTAssertFalse(ordinaryReceipt.isScam)
-    }
-
     func testHiddenChatsVaultPasscodeHashing() {
         let ud = UserDefaults(suiteName: "org.safegram.tilav.test.\(UUID().uuidString)")!
         let vault = SafegramHiddenChatsManager(defaults: ud)
@@ -211,16 +192,6 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertEqual(verdict.kind, .blacklistedHash)
     }
 
-    func testConfigForceReadDefaults() {
-        let ud = UserDefaults(suiteName: "org.safegram.tilav.cfgtest.\(UUID().uuidString)")!
-        let cfg = SafegramConfig(defaults: ud)
-        XCTAssertTrue(cfg.isAutoMarkReadOnReplyEnabled)
-
-        cfg.markPeerForceReadOnce(555001)
-        XCTAssertTrue(cfg.consumeForceReadPeer(555001))
-        XCTAssertFalse(cfg.consumeForceReadPeer(555001))
-    }
-
     func testObfuscatedOtpVariantsAndNewLoginExclusion() {
         let now = Date()
         // New login alert must NOT be treated as an active OTP
@@ -276,7 +247,6 @@ final class SafegramCoreTests: XCTestCase {
         let mailtoEmail = SafegramLinkSecurity.shared.inspectUrl("mailto:user@gmail.com")
         XCTAssertFalse(mailtoEmail.isDangerous)
         let otpShotText = "Login code: 97183. Do not give this code to anyone, even if they say they are from Telegram! This code was also sent to your email sh*************0@gmail.com."
-        XCTAssertFalse(SafegramPhotoShield.analyzeRecognizedText(otpShotText).isScam)
         XCTAssertTrue(SafegramLinkSecurity.looksLikeTelegramOtpScreenshotText(otpShotText))
 
         // Shortener detection
@@ -601,41 +571,21 @@ final class SafegramCoreTests: XCTestCase {
         XCTAssertTrue(entities.contains { $0.kind == .phone && $0.normalizedValue == "+998931234567" })
     }
 
-    func testConfigAppStoreGatingAndDefaults() {
+    func testConfigDefaults() {
         let cfg = SafegramConfig(defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        let allowed = SafegramConfig.stealthFeaturesAvailable
 
-        // Registered defaults
         XCTAssertFalse(cfg.isAntiDeleteEnabled)
         XCTAssertFalse(cfg.isEditHistoryEnabled)
-        XCTAssertFalse(cfg.isSaveViewOnceEnabled)
-        XCTAssertFalse(cfg.isGhostModeEnabled)
-        XCTAssertTrue(cfg.isOtpProtectionEnabled)
         XCTAssertTrue(cfg.isMagicBytesScanEnabled)
 
-        // Gated getters follow the compile-time App Store flag
         cfg.isAntiDeleteEnabled = true
         cfg.isEditHistoryEnabled = true
-        cfg.isSaveViewOnceEnabled = true
-        cfg.isGhostModeEnabled = true
-        XCTAssertEqual(cfg.isAntiDeleteEnabled, allowed)
-        XCTAssertEqual(cfg.isEditHistoryEnabled, allowed)
-        XCTAssertEqual(cfg.isSaveViewOnceEnabled, allowed)
-        XCTAssertEqual(cfg.isGhostModeEnabled, allowed)
-        // Enabling ghost mode also activates it; hide-read defaults to on
-        XCTAssertEqual(cfg.isGhostModeActive, allowed)
-        XCTAssertEqual(cfg.isHideRead, allowed)
-        XCTAssertEqual(cfg.isHideOnline, allowed)
-
-        cfg.isGhostModeActive = false
-        XCTAssertFalse(cfg.isHideRead)
+        XCTAssertTrue(cfg.isAntiDeleteEnabled)
+        XCTAssertTrue(cfg.isEditHistoryEnabled)
 
         // Anti-phishing shields are always on and cannot be switched off
         XCTAssertTrue(cfg.isIosProfileShieldEnabled)
         XCTAssertTrue(cfg.isOtpProtectionEnabled)
-        XCTAssertTrue(cfg.isAutoMarkReadOnReplyEnabled)
-        // Ghost Mode hides online by default; off when Ghost Mode is not active
-        XCTAssertFalse(cfg.isHideOnline)
     }
 }
 

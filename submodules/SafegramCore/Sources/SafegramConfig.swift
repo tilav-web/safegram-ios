@@ -32,24 +32,7 @@ public final class SafegramConfig {
     public static let outgoingBubbleNightHex: UInt32 = 0x1E5948
     public static let safegramServicePeerId: Int64 = 888000
 
-    /// Ghost mode, anti-delete, edit history and save view-once are available in every build, App Store included
-    /// (owner decision, 2026-12-11). Set this to `!isAppStoreSafeBuild` to hide them again in App Store builds.
-    public static var stealthFeaturesAvailable: Bool {
-        return true
-    }
-
-    /// Compile-time flag set for App Store / TestFlight builds (-DSAFEGRAM_APPSTORE_SAFE). It no longer gates features.
-    public static var isAppStoreSafeBuild: Bool {
-        #if SAFEGRAM_APPSTORE_SAFE
-        return true
-        #else
-        return false
-        #endif
-    }
-
     private let defaults: UserDefaults
-    private let forceReadLock = NSLock()
-    private var forceReadPeerIds: Set<Int64> = []
 
     public init(suiteName: String? = SafegramConfig.appGroupSuiteName) {
         if let suiteName = suiteName, let groupDefaults = UserDefaults(suiteName: suiteName) {
@@ -67,19 +50,10 @@ public final class SafegramConfig {
 
     private func registerDefaults() {
         defaults.register(defaults: [
-            "ghostModeEnabled": false,
-            "ghostModeActive": false,
-            "hideRead": true,
-            "hideVoiceRead": true,
-            "hideStories": true,
-            "hideTyping": true,
-            "hideOnline": true,
             "showChatId": true,
             "antiDelete": false,
             "editHistory": false,
-            "saveViewOnce": false,
             "confirmVoiceVideo": true,
-            "photoScamScan": false,
             "antiFakeBanking": true,
             "magicBytesScan": true,
         ])
@@ -91,108 +65,19 @@ public final class SafegramConfig {
         }
     }
 
-    public var isGhostModeEnabled: Bool {
-        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "ghostModeEnabled") }
-        set {
-            defaults.set(newValue, forKey: "ghostModeEnabled")
-            if newValue {
-                defaults.set(true, forKey: "ghostModeActive")
-            }
-            notifyUpdated()
-        }
-    }
-
-    public var isGhostModeActive: Bool {
-        get { isGhostModeEnabled && defaults.bool(forKey: "ghostModeActive") }
-        set {
-            defaults.set(newValue, forKey: "ghostModeActive")
-            notifyUpdated()
-        }
-    }
-
-    public var hideReadSetting: Bool {
-        get { defaults.bool(forKey: "hideRead") }
-        set { defaults.set(newValue, forKey: "hideRead"); notifyUpdated() }
-    }
-
-    public var isHideRead: Bool {
-        return isGhostModeActive && hideReadSetting
-    }
-
-    public var hideVoiceReadSetting: Bool {
-        get { defaults.bool(forKey: "hideVoiceRead") }
-        set { defaults.set(newValue, forKey: "hideVoiceRead"); notifyUpdated() }
-    }
-
-    public var isHideVoiceRead: Bool {
-        return isGhostModeActive && hideVoiceReadSetting
-    }
-
-    public var hideStoriesSetting: Bool {
-        get { defaults.bool(forKey: "hideStories") }
-        set { defaults.set(newValue, forKey: "hideStories"); notifyUpdated() }
-    }
-
-    public var isHideStories: Bool {
-        return isGhostModeActive && hideStoriesSetting
-    }
-
-    public var hideTypingSetting: Bool {
-        get { defaults.bool(forKey: "hideTyping") }
-        set { defaults.set(newValue, forKey: "hideTyping"); notifyUpdated() }
-    }
-
-    public var isHideTyping: Bool {
-        return isGhostModeActive && hideTypingSetting
-    }
-
-    public var hideOnlineSetting: Bool {
-        get { defaults.bool(forKey: "hideOnline") }
-        set { defaults.set(newValue, forKey: "hideOnline"); notifyUpdated() }
-    }
-
-    /// Ghost Mode: the account never reports itself online (`account.updateStatus(offline: false)` is not sent).
-    public var isHideOnline: Bool {
-        return isGhostModeActive && hideOnlineSetting
-    }
-
     public var isShowChatId: Bool {
         get { defaults.bool(forKey: "showChatId") }
         set { defaults.set(newValue, forKey: "showChatId"); notifyUpdated() }
     }
 
     public var isAntiDeleteEnabled: Bool {
-        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "antiDelete") }
+        get { defaults.bool(forKey: "antiDelete") }
         set { defaults.set(newValue, forKey: "antiDelete"); notifyUpdated() }
     }
 
     public var isEditHistoryEnabled: Bool {
-        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "editHistory") }
+        get { defaults.bool(forKey: "editHistory") }
         set { defaults.set(newValue, forKey: "editHistory"); notifyUpdated() }
-    }
-
-    public var isSaveViewOnceEnabled: Bool {
-        get { Self.stealthFeaturesAvailable && defaults.bool(forKey: "saveViewOnce") }
-        set { defaults.set(newValue, forKey: "saveViewOnce"); notifyUpdated() }
-    }
-
-    /// Always on, not a setting: replying in a chat marks it read even under Hide Read (Telegram's rules: nobody
-    /// writes into a chat without having read it).
-    public var isAutoMarkReadOnReplyEnabled: Bool {
-        return true
-    }
-
-    public func markPeerForceReadOnce(_ peerId: Int64) {
-        forceReadLock.lock()
-        forceReadPeerIds.insert(peerId)
-        forceReadLock.unlock()
-    }
-
-    public func consumeForceReadPeer(_ peerId: Int64) -> Bool {
-        forceReadLock.lock()
-        let removed = forceReadPeerIds.remove(peerId) != nil
-        forceReadLock.unlock()
-        return removed
     }
 
     public var isAntiFakeBankingEnabled: Bool {
@@ -208,11 +93,6 @@ public final class SafegramConfig {
     public var isConfirmVoiceVideoEnabled: Bool {
         get { defaults.bool(forKey: "confirmVoiceVideo") }
         set { defaults.set(newValue, forKey: "confirmVoiceVideo"); notifyUpdated() }
-    }
-
-    public var isPhotoScamScanEnabled: Bool {
-        get { defaults.bool(forKey: "photoScamScan") }
-        set { defaults.set(newValue, forKey: "photoScamScan"); notifyUpdated() }
     }
 
     /// Hides the Telegram service chat (777000, login codes) from screenshots, screen recordings and mirroring.

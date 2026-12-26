@@ -261,12 +261,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             peerInfoScreen.parentController = self
             accountSettingsController = peerInfoScreen
         }
-        accountSettingsController.tabBarItemDebugTapAction = { [weak self] in
-            guard let strongSelf = self else {
-                return
-            }
-            strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
-        }
         controllers.append(accountSettingsController)
                 
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0

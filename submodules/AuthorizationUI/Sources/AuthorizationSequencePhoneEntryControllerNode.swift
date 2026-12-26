@@ -329,7 +329,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     
     var retryPasskey: (() -> Void)?
     
-    private let debugAction: () -> Void
     
     var currentNumber: String {
         return self.phoneAndCountryNode.phoneInputNode.number
@@ -388,13 +387,12 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         return self.proceedNode
     }
     
-    init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, strings: PresentationStrings, theme: PresentationTheme, debugAction: @escaping () -> Void, hasOtherAccounts: Bool) {
+    init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, strings: PresentationStrings, theme: PresentationTheme, hasOtherAccounts: Bool) {
         self.sharedContext = sharedContext
         self.account = account
         
         self.strings = strings
         self.theme = theme
-        self.debugAction = debugAction
         self.hasOtherAccounts = hasOtherAccounts
         
         self.animationNode = DefaultAnimatedStickerNodeImpl()
@@ -507,7 +505,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     override func didLoad() {
         super.didLoad()
         
-        self.titleNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugTap(_:))))
         #if DEBUG && false
         self.noticeNode.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.debugQrTap(_:))))
         #endif
@@ -701,28 +698,6 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     func animateError() {
         self.phoneAndCountryNode.phoneInputNode.countryCodeField.layer.addShakeAnimation()
         self.phoneAndCountryNode.phoneInputNode.numberField.layer.addShakeAnimation()
-    }
-    
-    private var debugTapCounter: (Double, Int) = (0.0, 0)
-    @objc private func debugTap(_ recognizer: UITapGestureRecognizer) {
-        if case .ended = recognizer.state {
-            let timestamp = CACurrentMediaTime()
-            if self.debugTapCounter.0 < timestamp - 0.4 {
-                self.debugTapCounter.0 = timestamp
-                self.debugTapCounter.1 = 0
-            }
-            
-            if self.debugTapCounter.0 >= timestamp - 0.4 {
-                self.debugTapCounter.0 = timestamp
-                self.debugTapCounter.1 += 1
-            }
-            
-            if self.debugTapCounter.1 >= 10 {
-                self.debugTapCounter.1 = 0
-                
-                self.debugAction()
-            }
-        }
     }
     
     @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {

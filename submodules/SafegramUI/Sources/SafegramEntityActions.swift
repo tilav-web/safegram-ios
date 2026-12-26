@@ -8,8 +8,7 @@ import UndoUI
 import SafegramCore
 
 // Quick actions for an entity found in an image (bank card, phone, link, @username, email).
-// Shared by the photo gallery's Live Text overlay (GalleryUI/Sources/SafegramRecognizedEntitiesNode.swift)
-// and the Photo Lens screen (SafegramPhotoLensController.swift), so both behave the same.
+// Used by the photo gallery's Live Text overlay (GalleryUI/Sources/SafegramRecognizedEntitiesNode.swift).
 
 /// "8600 •••• •••• 1234" for sheet titles.
 public func safegramMaskedCardNumber(_ card: String) -> String {

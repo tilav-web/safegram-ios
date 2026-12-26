@@ -2352,8 +2352,8 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func makeDebugSettingsController(context: AccountContext?) -> ViewController? {
-        let controller = debugController(sharedContext: self, context: context)
-        return controller
+        // Safegram: the developer debug menu cannot be opened in the app (App Store guideline 2.3.1).
+        return nil
     }
     
     public func openCreateGroupCallUI(context: AccountContext, peerIds: [EnginePeer.Id], parentController: ViewController) {

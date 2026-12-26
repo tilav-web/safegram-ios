@@ -7285,17 +7285,6 @@ private final class ChatListLocationContext {
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
         }
-        if case .chatList(.root) = self.location, SafegramConfig.shared.isGhostModeEnabled {
-            let active = SafegramConfig.shared.isGhostModeActive
-            result.append(NavigationBarComponent.Button(
-                id: "safegram_ghost",
-                content: .text(title: active ? "👻" : "👁", isBold: active),
-                action: { [weak self] _ in
-                    guard let self, let parentController = self.parentController else { return }
-                    safegramToggleGhostMode(parentController: parentController)
-                }
-            ))
-        }
         return result
     }
     

@@ -2,7 +2,6 @@ import Foundation
 import Postbox
 internal import TelegramApi
 import SwiftSignalKit
-import SafegramCore
 
 
 func _internal_applyMaxReadIndexInteractively(postbox: Postbox, stateManager: AccountStateManager, index: MessageIndex) -> Signal<Void, NoError> {
@@ -46,9 +45,6 @@ func _internal_applyMaxReadMessageIdInteractively(postbox: Postbox, stateManager
 }
 
 func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateManager: AccountStateManager, index: MessageIndex) {
-    if SafegramConfig.shared.isHideRead && !SafegramConfig.shared.consumeForceReadPeer(index.id.peerId.toInt64()) {
-        return
-    }
     // A channel the account is not a member of has no read state on the server
     // (NonMemberChannelReadState.swift): nothing moves locally and no push is queued.
     guard peerKeepsReadState(transaction.getPeer(index.id.peerId)) else {

@@ -150,11 +150,11 @@ func _internal_installInteractiveReadMessagesAction(postbox: Postbox, stateManag
                         }
                     }
                     
-                    if allTopicsAreRead && !SafegramConfig.shared.isHideRead {
+                    if allTopicsAreRead {
                         _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
                     }
                 }
-            } else if !SafegramConfig.shared.isHideRead {
+            } else {
                 _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: index)
             }
         }

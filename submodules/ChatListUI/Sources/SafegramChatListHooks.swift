@@ -63,18 +63,6 @@ func safegramArchiveFolderTabs(languageCode: String) -> ([ChatListFilterTabEntry
     return (resolvedItems, archiveFilters)
 }
 
-/// The root chat list's Ghost Mode navigation button action: toggles Ghost Mode and shows a toast.
-func safegramToggleGhostMode(parentController: ChatListControllerImpl) {
-    let nowActive = !SafegramConfig.shared.isGhostModeActive
-    SafegramConfig.shared.isGhostModeActive = nowActive
-    let lang = parentController.presentationData.strings.baseLanguageCode
-    let msg = nowActive
-        ? SafegramConfig.tr(uz: "👻 Sharpa rejimi yoqildi", ru: "👻 Режим невидимки включён", en: "👻 Ghost Mode enabled", lang: lang)
-        : SafegramConfig.tr(uz: "👁 Sharpa rejimi o'chirildi", ru: "👁 Режим невидимки выключен", en: "👁 Ghost Mode disabled", lang: lang)
-    parentController.present(UndoOverlayController(presentationData: parentController.presentationData, content: .info(title: nil, text: msg, timeout: 2.0, customUndoText: nil), elevatedLayout: false, animateInAsReplacement: true, action: { _ in return false }), in: .current)
-    parentController.requestLayout(transition: .immediate)
-}
-
 /// "Hidden Chats" at the end of the Chats tab's long-press menu (`presentChatListTabBarMenu`, shared by both chat list
 /// screens): the quick way into the vault, documented in the footer of Safegram settings ▸ Hidden Chats. Same
 /// authenticate → vault flow as the settings row (`openSafegramHiddenChats`).

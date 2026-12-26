@@ -1,7 +1,6 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import SafegramCore
 internal import TelegramApi
 import MtProtoKit
 
@@ -80,10 +79,6 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                 let signal = Signal<Void, NoError>.complete()
                 |> suspendAwareDelay(delay, queue: Queue.concurrentDefaultQueue())
                 |> then(postbox.transaction { transaction -> Void in
-                    // Safegram: Save View-Once keeps view-once media only; chat auto-delete timers still run
-                    if SafegramConfig.shared.isSaveViewOnceEnabled, let message = transaction.getMessage(entry.messageId), message.containsSecretMedia {
-                        return
-                    }
                     Logger.shared.log("Autoremove", "Performing autoremove for \(entry.messageId), isRemove: \(isRemove)")
 
                     if let message = transaction.getMessage(entry.messageId) {

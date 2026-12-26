@@ -11,17 +11,9 @@ import UndoUI
 import SafegramCore
 
 private final class SafegramSettingsArguments {
-    let toggleGhostEnable: (Bool) -> Void
-    let toggleGhostActive: (Bool) -> Void
-    let toggleHideRead: (Bool) -> Void
-    let toggleHideVoice: (Bool) -> Void
-    let toggleHideStories: (Bool) -> Void
-    let toggleHideTyping: (Bool) -> Void
-    let toggleHideOnline: (Bool) -> Void
     let toggleShowId: (Bool) -> Void
     let toggleAntiDelete: (Bool) -> Void
     let toggleEditHistory: (Bool) -> Void
-    let toggleViewOnce: (Bool) -> Void
     let toggleConfirmVoiceVideo: (Bool) -> Void
     let toggleOnDeviceTranslation: (Bool) -> Void
     let clearPreservedDeleted: () -> Void
@@ -30,17 +22,9 @@ private final class SafegramSettingsArguments {
     let openChannel: () -> Void
 
     init(
-        toggleGhostEnable: @escaping (Bool) -> Void,
-        toggleGhostActive: @escaping (Bool) -> Void,
-        toggleHideRead: @escaping (Bool) -> Void,
-        toggleHideVoice: @escaping (Bool) -> Void,
-        toggleHideStories: @escaping (Bool) -> Void,
-        toggleHideTyping: @escaping (Bool) -> Void,
-        toggleHideOnline: @escaping (Bool) -> Void,
         toggleShowId: @escaping (Bool) -> Void,
         toggleAntiDelete: @escaping (Bool) -> Void,
         toggleEditHistory: @escaping (Bool) -> Void,
-        toggleViewOnce: @escaping (Bool) -> Void,
         toggleConfirmVoiceVideo: @escaping (Bool) -> Void,
         toggleOnDeviceTranslation: @escaping (Bool) -> Void,
         clearPreservedDeleted: @escaping () -> Void,
@@ -48,17 +32,9 @@ private final class SafegramSettingsArguments {
         openHiddenVaultSettings: @escaping () -> Void,
         openChannel: @escaping () -> Void
     ) {
-        self.toggleGhostEnable = toggleGhostEnable
-        self.toggleGhostActive = toggleGhostActive
-        self.toggleHideRead = toggleHideRead
-        self.toggleHideVoice = toggleHideVoice
-        self.toggleHideStories = toggleHideStories
-        self.toggleHideTyping = toggleHideTyping
-        self.toggleHideOnline = toggleHideOnline
         self.toggleShowId = toggleShowId
         self.toggleAntiDelete = toggleAntiDelete
         self.toggleEditHistory = toggleEditHistory
-        self.toggleViewOnce = toggleViewOnce
         self.toggleConfirmVoiceVideo = toggleConfirmVoiceVideo
         self.toggleOnDeviceTranslation = toggleOnDeviceTranslation
         self.clearPreservedDeleted = clearPreservedDeleted
@@ -70,7 +46,6 @@ private final class SafegramSettingsArguments {
 
 private enum SafegramSettingsSection: Int32 {
     case security
-    case ghost
     case hiddenChats
     case localHistory
     case capabilities
@@ -81,14 +56,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     case securityHeader(PresentationTheme, String)
     case securityInfo(PresentationTheme, String)
 
-    case ghostHeader(PresentationTheme, String)
-    case ghostMaster(PresentationTheme, String, String, Bool)
-    case hideRead(PresentationTheme, String, String, Bool)
-    case hideOnline(PresentationTheme, String, String, Bool)
-    case hideVoice(PresentationTheme, String, String, Bool)
-    case hideStories(PresentationTheme, String, String, Bool)
-    case hideTyping(PresentationTheme, String, String, Bool)
-    case ghostInfo(PresentationTheme, String)
 
     case hiddenChats(PresentationTheme, String)
     case hiddenVault(PresentationTheme, String, String)
@@ -98,7 +65,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     case antiDelete(PresentationTheme, String, String, Bool)
     case clearPreservedDeleted(PresentationTheme, String, String)
     case editHistory(PresentationTheme, String, String, Bool)
-    case saveViewOnce(PresentationTheme, String, String, Bool)
     case localHistoryInfo(PresentationTheme, String)
 
     case capabilitiesHeader(PresentationTheme, String)
@@ -115,11 +81,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch self {
         case .securityHeader, .securityInfo:
             return SafegramSettingsSection.security.rawValue
-        case .ghostHeader, .ghostMaster, .hideRead, .hideOnline, .hideVoice, .hideStories, .hideTyping, .ghostInfo:
-            return SafegramSettingsSection.ghost.rawValue
         case .hiddenChats, .hiddenVault, .hiddenChatsInfo:
             return SafegramSettingsSection.hiddenChats.rawValue
-        case .localHistoryHeader, .antiDelete, .clearPreservedDeleted, .editHistory, .saveViewOnce, .localHistoryInfo:
+        case .localHistoryHeader, .antiDelete, .clearPreservedDeleted, .editHistory, .localHistoryInfo:
             return SafegramSettingsSection.localHistory.rawValue
         case .capabilitiesHeader, .showChatId, .confirmVoiceVideo, .onDeviceTranslation, .translationInfo:
             return SafegramSettingsSection.capabilities.rawValue
@@ -132,14 +96,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch self {
         case .securityHeader: return 1
         case .securityInfo: return 7
-        case .ghostHeader: return 10
-        case .ghostMaster: return 11
-        case .hideRead: return 13
-        case .hideOnline: return 14
-        case .hideVoice: return 15
-        case .hideStories: return 16
-        case .hideTyping: return 17
-        case .ghostInfo: return 18
         case .hiddenChats: return 20
         case .hiddenVault: return 21
         case .hiddenChatsInfo: return 22
@@ -147,7 +103,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case .antiDelete: return 24
         case .clearPreservedDeleted: return 25
         case .editHistory: return 26
-        case .saveViewOnce: return 27
         case .localHistoryInfo: return 28
         case .capabilitiesHeader: return 30
         case .showChatId: return 31
@@ -164,14 +119,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         switch (lhs, rhs) {
         case let (.securityHeader(t1, s1), .securityHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.securityInfo(t1, s1), .securityInfo(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.ghostHeader(t1, s1), .ghostHeader(t2, s2)): return t1 === t2 && s1 == s2
-        case let (.ghostMaster(t1, s1, d1, b1), .ghostMaster(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.hideRead(t1, s1, d1, b1), .hideRead(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.hideOnline(t1, s1, d1, b1), .hideOnline(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.hideVoice(t1, s1, d1, b1), .hideVoice(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.hideStories(t1, s1, d1, b1), .hideStories(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.hideTyping(t1, s1, d1, b1), .hideTyping(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.ghostInfo(t1, s1), .ghostInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.hiddenChats(t1, s1), .hiddenChats(t2, s2)): return t1 === t2 && s1 == s2
         case let (.hiddenVault(t1, s1, v1), .hiddenVault(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.hiddenChatsInfo(t1, s1), .hiddenChatsInfo(t2, s2)): return t1 === t2 && s1 == s2
@@ -179,7 +126,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let (.antiDelete(t1, s1, d1, b1), .antiDelete(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.clearPreservedDeleted(t1, s1, v1), .clearPreservedDeleted(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.editHistory(t1, s1, d1, b1), .editHistory(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
-        case let (.saveViewOnce(t1, s1, d1, b1), .saveViewOnce(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.localHistoryInfo(t1, s1), .localHistoryInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.capabilitiesHeader(t1, s1), .capabilitiesHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.showChatId(t1, s1, d1, b1), .showChatId(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -200,35 +146,10 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! SafegramSettingsArguments
         switch self {
-        case let .securityHeader(_, text), let .ghostHeader(_, text), let .localHistoryHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
+        case let .securityHeader(_, text), let .localHistoryHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .securityInfo(_, text), let .ghostInfo(_, text), let .hiddenChatsInfo(_, text), let .localHistoryInfo(_, text), let .translationInfo(_, text):
+        case let .securityInfo(_, text), let .hiddenChatsInfo(_, text), let .localHistoryInfo(_, text), let .translationInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .ghostMaster(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleGhostEnable(v)
-                arguments.toggleGhostActive(v)
-            })
-        case let .hideRead(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleHideRead(v)
-            })
-        case let .hideOnline(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleHideOnline(v)
-            })
-        case let .hideVoice(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleHideVoice(v)
-            })
-        case let .hideStories(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleHideStories(v)
-            })
-        case let .hideTyping(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleHideTyping(v)
-            })
         case let .hiddenChats(_, title):
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, action: {
                 arguments.openHiddenChats()
@@ -252,10 +173,6 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let .editHistory(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleEditHistory(v)
-            })
-        case let .saveViewOnce(_, title, subtitle, value):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
-                arguments.toggleViewOnce(v)
             })
         case let .confirmVoiceVideo(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
@@ -281,56 +198,6 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
     let theme = presentationData.theme
     var entries: [SafegramSettingsEntry] = []
 
-    // 1. Ghost Mode (phishing protection is always on and needs no explanation here)
-    if SafegramConfig.stealthFeaturesAvailable {
-        entries.append(.ghostHeader(theme, SafegramConfig.tr(uz: "SHARPA REJIMI", ru: "РЕЖИМ НЕВИДИМКИ", en: "GHOST MODE", lang: lang)))
-        let ghostOn = cfg.isGhostModeActive
-        entries.append(.ghostMaster(
-            theme,
-            SafegramConfig.tr(uz: "Sharpa rejimi", ru: "Режим невидимки", en: "Ghost Mode", lang: lang),
-            SafegramConfig.tr(uz: "Xabar, ovozli va hikoyalarni bildirmasdan ko'rish", ru: "Читать сообщения и истории незаметно", en: "Read messages and stories anonymously", lang: lang),
-            ghostOn
-        ))
-        if ghostOn {
-            entries.append(.hideRead(
-                theme,
-                SafegramConfig.tr(uz: "Yashirin o'qish", ru: "Скрывать прочтение", en: "Hide Read Status", lang: lang),
-                SafegramConfig.tr(uz: "Chatni ochganda ikki galochka yuborilmaydi", ru: "Собеседник не увидит, что вы прочли чат", en: "Do not send read receipts when opening chats", lang: lang),
-                cfg.hideReadSetting
-            ))
-            entries.append(.hideOnline(
-                theme,
-                SafegramConfig.tr(uz: "Onlayn holatini yashirish", ru: "Скрывать «в сети»", en: "Hide Online Status", lang: lang),
-                SafegramConfig.tr(uz: "Ilova ochiq bo'lsa ham suhbatdoshlarga «onlayn» ko'rinmaysiz", ru: "Собеседники не видят вас «в сети», даже когда приложение открыто", en: "Others do not see you online, even while the app is open", lang: lang),
-                cfg.hideOnlineSetting
-            ))
-            entries.append(.hideVoice(
-                theme,
-                SafegramConfig.tr(uz: "Ovozli xabarni yashirin eshitish", ru: "Скрытое прослушивание", en: "Secret Voice Listen", lang: lang),
-                SafegramConfig.tr(uz: "Ovozli va video xabar eshitilganini yashiradi", ru: "Скрывает отметку прослушивания голосовых и кружков", en: "Listen to voice and video notes without marking played", lang: lang),
-                cfg.hideVoiceReadSetting
-            ))
-            entries.append(.hideStories(
-                theme,
-                SafegramConfig.tr(uz: "Hikoyalarni yashirin ko'rish", ru: "Анонимные истории", en: "Anonymous Stories", lang: lang),
-                SafegramConfig.tr(uz: "Hikoya ko'ruvchilar ro'yxatida ko'rinmaysiz", ru: "Вас не будет в списке просмотров историй", en: "Watch stories without appearing in the viewer list", lang: lang),
-                cfg.hideStoriesSetting
-            ))
-            entries.append(.hideTyping(
-                theme,
-                SafegramConfig.tr(uz: "Yozmoqda statusini yashirish", ru: "Скрывать «печатает»", en: "Hide Typing Status", lang: lang),
-                SafegramConfig.tr(uz: "Xabar yozayotganingiz suhbatdoshga ko'rinmaydi", ru: "Собеседник не видит статус набора текста", en: "Hide typing and recording indicators from others", lang: lang),
-                cfg.hideTypingSetting
-            ))
-        }
-        entries.append(.ghostInfo(theme, SafegramConfig.tr(
-            uz: "Sharpa rejimi faqat shu qurilmada ishlaydi: tanlangan belgilar (onlayn, o'qildi, eshitildi, hikoya ko'rildi, yozmoqda) Telegram serveriga yuborilmaydi, shuning uchun suhbatdosh ularni ko'rmaydi. Hech kimga xabar berilmaydi. Yoqilganda chat sarlavhasida 👻 ko'rinadi; chat o'qilmagan bo'lib qoladi. Chatga javob yozsangiz, u doim o'qilgan bo'ladi (Telegram qoidasi). Kerak bo'lsa, xabarni bosib turib «Hozir o'qilgan deb belgilash»ni tanlang.",
-            ru: "Режим невидимки работает только на этом устройстве: выбранные отметки (в сети, прочитано, прослушано, просмотр истории, печатает) не отправляются на сервер Telegram, поэтому собеседник их не видит. Никто не получает уведомлений. Когда режим включён, в заголовке чата виден 👻, а чат остаётся непрочитанным. Когда вы отвечаете в чате, он всегда отмечается прочитанным (правило Telegram). При необходимости удерживайте сообщение и выберите «Отметить прочитанным сейчас».",
-            en: "Ghost Mode works on this device only: the selected signals (online, read, played, story viewed, typing) are not sent to Telegram's servers, so the other side does not see them. Nobody is notified. While it is on, chats show 👻 in their title and stay unread. Replying in a chat always marks it read (Telegram's rules). To send a read receipt anyway, press and hold a message and choose \"Mark as Read Now\".",
-            lang: lang
-        )))
-    }
-
     // 3. Hidden Chats (the documented way into the vault; also the Chats tab's long-press menu)
     entries.append(.hiddenChats(theme, SafegramConfig.tr(uz: "Yashirin chatlar", ru: "Скрытые чаты", en: "Hidden Chats", lang: lang)))
     let vaultLabel = SafegramHiddenChatsManager.shared.isPasscodeConfigured ? SafegramConfig.tr(uz: "O'rnatilgan", ru: "Установлен", en: "Set", lang: lang) : SafegramConfig.tr(uz: "O'rnatish", ru: "Настроить", en: "Set up", lang: lang)
@@ -342,43 +209,35 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         lang: lang
     )))
 
-    // 4. Local history (Anti-Delete, Edit History, Save View-Once): stored on this device only
-    if SafegramConfig.stealthFeaturesAvailable {
-        entries.append(.localHistoryHeader(theme, SafegramConfig.tr(uz: "XABARLAR TARIXI (FAQAT SHU QURILMADA)", ru: "ИСТОРИЯ СООБЩЕНИЙ (ТОЛЬКО НА ЭТОМ УСТРОЙСТВЕ)", en: "MESSAGE HISTORY (THIS DEVICE ONLY)", lang: lang)))
-        entries.append(.antiDelete(
+    // 4. Local history (Anti-Delete, Edit History): stored on this device only
+    entries.append(.localHistoryHeader(theme, SafegramConfig.tr(uz: "XABARLAR TARIXI (FAQAT SHU QURILMADA)", ru: "ИСТОРИЯ СООБЩЕНИЙ (ТОЛЬКО НА ЭТОМ УСТРОЙСТВЕ)", en: "MESSAGE HISTORY (THIS DEVICE ONLY)", lang: lang)))
+    entries.append(.antiDelete(
+        theme,
+        SafegramConfig.tr(uz: "O'chirilgan xabarlarni saqlash", ru: "Анти-удаление сообщений", en: "Save Deleted Messages", lang: lang),
+        SafegramConfig.tr(uz: "Suhbatdosh o'chirgan xabarlar sizda qoladi", ru: "Удалённые собеседником сообщения останутся у вас", en: "Messages the other side deletes stay with you", lang: lang),
+        cfg.isAntiDeleteEnabled
+    ))
+    // Shown only while there is something to clear: a plain row with the count on the right.
+    let preservedCount = SafegramHistoryManager.shared.preservedDeletedCount
+    if preservedCount > 0 {
+        entries.append(.clearPreservedDeleted(
             theme,
-            SafegramConfig.tr(uz: "O'chirilgan xabarlarni saqlash", ru: "Анти-удаление сообщений", en: "Save Deleted Messages", lang: lang),
-            SafegramConfig.tr(uz: "Suhbatdosh o'chirgan xabarlar sizda qoladi", ru: "Удалённые собеседником сообщения останутся у вас", en: "Messages the other side deletes stay with you", lang: lang),
-            cfg.isAntiDeleteEnabled
+            SafegramConfig.tr(uz: "Saqlanganlarni tozalash", ru: "Очистить сохранённые", en: "Clear Saved Messages", lang: lang),
+            "\(preservedCount)"
         ))
-        // Shown only while there is something to clear: a plain row with the count on the right.
-        let preservedCount = SafegramHistoryManager.shared.preservedDeletedCount
-        if preservedCount > 0 {
-            entries.append(.clearPreservedDeleted(
-                theme,
-                SafegramConfig.tr(uz: "Saqlanganlarni tozalash", ru: "Очистить сохранённые", en: "Clear Saved Messages", lang: lang),
-                "\(preservedCount)"
-            ))
-        }
-        entries.append(.editHistory(
-            theme,
-            SafegramConfig.tr(uz: "Tahrirlangan xabarlar tarixi", ru: "История изменений", en: "Edited Messages History", lang: lang),
-            SafegramConfig.tr(uz: "Avvalgi matnni ko'rish uchun xabarni bosib turing", ru: "Удерживайте сообщение, чтобы увидеть прежний текст", en: "Press and hold a message to see its earlier text", lang: lang),
-            cfg.isEditHistoryEnabled
-        ))
-        entries.append(.saveViewOnce(
-            theme,
-            SafegramConfig.tr(uz: "O'chib ketuvchi medialarni saqlash", ru: "Сохранять таймерные медиа", en: "Save Expiring Media", lang: lang),
-            SafegramConfig.tr(uz: "Bir martalik va taymerli media qurilmangizda saqlanadi; yuboruvchiga xabar berilmaydi.", ru: "Одноразовые и таймерные медиа сохраняются на вашем устройстве; отправитель об этом не узнает.", en: "View-once and timed media are kept on your device; the sender is not notified.", lang: lang),
-            cfg.isSaveViewOnceEnabled
-        ))
-        entries.append(.localHistoryInfo(theme, SafegramConfig.tr(
-            uz: "Hammasi faqat shu qurilmada saqlanadi. Suhbatdoshga xabar berilmaydi.",
-            ru: "Всё хранится только на этом устройстве. Собеседник об этом не узнает.",
-            en: "Everything is kept on this device only. The other side is not notified.",
-            lang: lang
-        )))
     }
+    entries.append(.editHistory(
+        theme,
+        SafegramConfig.tr(uz: "Tahrirlangan xabarlar tarixi", ru: "История изменений", en: "Edited Messages History", lang: lang),
+        SafegramConfig.tr(uz: "Avvalgi matnni ko'rish uchun xabarni bosib turing", ru: "Удерживайте сообщение, чтобы увидеть прежний текст", en: "Press and hold a message to see its earlier text", lang: lang),
+        cfg.isEditHistoryEnabled
+    ))
+    entries.append(.localHistoryInfo(theme, SafegramConfig.tr(
+        uz: "Hammasi faqat shu qurilmada saqlanadi. Suhbatdoshga xabar berilmaydi.",
+        ru: "Всё хранится только на этом устройстве. Собеседник об этом не узнает.",
+        en: "Everything is kept on this device only. The other side is not notified.",
+        lang: lang
+    )))
 
     // 5. Capabilities Section
     entries.append(.capabilitiesHeader(theme, SafegramConfig.tr(uz: "QO'SHIMCHA IMKONIYATLAR", ru: "ДОПОЛНИТЕЛЬНО", en: "CAPABILITIES", lang: lang)))
@@ -427,17 +286,9 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
     var navigationControllerImpl: (() -> NavigationController?)?
 
     let arguments = SafegramSettingsArguments(
-        toggleGhostEnable: { v in SafegramConfig.shared.isGhostModeEnabled = v; bump() },
-        toggleGhostActive: { v in SafegramConfig.shared.isGhostModeActive = v; bump() },
-        toggleHideRead: { v in SafegramConfig.shared.hideReadSetting = v; bump() },
-        toggleHideVoice: { v in SafegramConfig.shared.hideVoiceReadSetting = v; bump() },
-        toggleHideStories: { v in SafegramConfig.shared.hideStoriesSetting = v; bump() },
-        toggleHideTyping: { v in SafegramConfig.shared.hideTypingSetting = v; bump() },
-        toggleHideOnline: { v in SafegramConfig.shared.hideOnlineSetting = v; bump() },
         toggleShowId: { v in SafegramConfig.shared.isShowChatId = v; bump() },
         toggleAntiDelete: { v in SafegramConfig.shared.isAntiDeleteEnabled = v; bump() },
         toggleEditHistory: { v in SafegramConfig.shared.isEditHistoryEnabled = v; bump() },
-        toggleViewOnce: { v in SafegramConfig.shared.isSaveViewOnceEnabled = v; bump() },
         toggleConfirmVoiceVideo: { v in SafegramConfig.shared.isConfirmVoiceVideoEnabled = v; bump() },
         toggleOnDeviceTranslation: { v in SafegramConfig.shared.isOnDeviceTranslationOnly = v; bump() },
         clearPreservedDeleted: {

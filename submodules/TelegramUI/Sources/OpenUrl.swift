@@ -446,10 +446,6 @@ private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURL
         if let scheme = parsedUrl.scheme, (scheme == "tg" || scheme == context.sharedContext.applicationBindings.appSpecificScheme) {
             var convertedUrl: String?
             let host = parsedUrl.host?.lowercased() ?? ""
-            if host == "debug", parsedUrl.path == "/crash_reports" {
-                handleResolvedUrl(.settings(.path("debug/crash_reports")))
-                return
-            }
             #if DEBUG
             if host == "debug", parsedUrl.path == "/widget_profile" {
                 // The bot-profile widget design's debug path (§6.8) for driving a simulator, as Debug Settings ▸ "Open

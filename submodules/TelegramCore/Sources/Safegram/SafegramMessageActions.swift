@@ -3,28 +3,10 @@ import Postbox
 import SwiftSignalKit
 import SafegramCore
 
-// Safegram message actions started from the UI (Ghost Mode's "Mark as read now", Anti-Delete cleanup). Safegram-owned:
+// Safegram message actions started from the UI (Anti-Delete cleanup). Safegram-owned:
 // no upstream file calls into this one (see ios/SAFEGRAM_HOOKS.md).
 
 public extension TelegramEngine.Messages {
-    /// Ghost Mode's "Mark as read now": reads the chat up to its newest message once. While Hide Read is on, the read
-    /// is let through once (`SafegramConfig.markPeerForceReadOnce`, consumed by the Hide Read hook in
-    /// `_internal_applyMaxReadIndexInteractively`), exactly as sending a reply does with "Mark read on reply"
-    /// (EnqueueMessage.swift). Gives false when the chat has no message to read.
-    func safegramForceReadPeer(peerId: EnginePeer.Id) -> Signal<Bool, NoError> {
-        let stateManager: AccountStateManager = self.account.stateManager
-        return self.account.postbox.transaction { transaction -> Bool in
-            guard let topIndex = transaction.getTopPeerMessageIndex(peerId: peerId) else {
-                return false
-            }
-            if SafegramConfig.shared.isHideRead {
-                SafegramConfig.shared.markPeerForceReadOnce(peerId.toInt64())
-            }
-            _internal_applyMaxReadIndexInteractively(transaction: transaction, stateManager: stateManager, index: topIndex)
-            return true
-        }
-    }
-
     /// Anti-Delete cleanup for messages someone else deleted and this device kept (`SafegramHistoryManager`).
     /// With `deleteLocally`, removes them from this device only, as the state replay would have without Anti-Delete
     /// (they are already gone on the server; nothing is sent). Without it, rewrites them unchanged so their bubbles drop

@@ -129,6 +129,11 @@ func safegramCarryOutAntiDelete(transaction: Transaction, accountPeerId: PeerId,
     let history = SafegramHistoryManager.shared
     let accountId = accountPeerId.toInt64()
     let peerId = id.peerId.toInt64()
+    // Self-destructing media is never kept: a deletion of it always goes through.
+    if let message = transaction.getMessage(id), message.hasMediaViewTimer {
+        history.removeUserDeleted(accountId: accountId, peerId: peerId, messageId: id.id)
+        return true
+    }
     let facts = SafegramAntiDelete.Facts(
         isCloudMessage: id.namespace == Namespaces.Message.Cloud,
         isSecretChat: id.peerId.namespace == Namespaces.Peer.SecretChat,

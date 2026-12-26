@@ -7,31 +7,6 @@ import SafegramCore
 // Safegram logic called from upstream TelegramCore files outside the state replay. Moved out of those files verbatim
 // so an upstream rebase only has to keep the short calls (see ios/SAFEGRAM_HOOKS.md).
 
-// MARK: - State/ManagedSynchronizeConsumeMessageContentsOperations.swift
-
-/// The ids `synchronizeConsumeMessageContents` reports as read, or nil when nothing is sent: Hide Voice Read is on,
-/// or Save View-Once keeps every one of them (each holds secret media).
-func safegramConsumeMessageIdsToSynchronize(transaction: Transaction, messageIds: [MessageId]) -> [MessageId]? {
-    if SafegramConfig.shared.isHideVoiceRead {
-        return nil
-    }
-    let filteredMessageIds: [MessageId]
-    if SafegramConfig.shared.isSaveViewOnceEnabled {
-        filteredMessageIds = messageIds.filter { msgId in
-            guard let msg = transaction.getMessage(msgId) else {
-                return true
-            }
-            return !msg.containsSecretMedia
-        }
-        if filteredMessageIds.isEmpty {
-            return nil
-        }
-    } else {
-        filteredMessageIds = messageIds
-    }
-    return filteredMessageIds
-}
-
 // MARK: - TelegramEngine/AccountData/RegisterNotificationToken.swift
 
 private func safegramExtractWebPushEndpoint(from subscriptionJson: String) -> String? {
@@ -126,30 +101,5 @@ func safegramRegisterApsTokenViaWebPushBridge(account: Account, flags: Int32, to
             }
             return .single(true)
         }
-    }
-}
-
-// MARK: - State/ManagedAccountPresence.swift
-
-/// Ghost Mode's Hide Online, as a signal that follows the setting: while it is true the account reports itself
-/// offline even in the foreground.
-private func safegramHideOnlineSignal() -> Signal<Bool, NoError> {
-    return Signal { subscriber in
-        subscriber.putNext(SafegramConfig.shared.isHideOnline)
-        let observer = NotificationCenter.default.addObserver(forName: .safegramSettingsUpdated, object: nil, queue: nil, using: { _ in
-            subscriber.putNext(SafegramConfig.shared.isHideOnline)
-        })
-        return ActionDisposable {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-    |> distinctUntilChanged
-}
-
-/// The presence the account reports: `shouldKeepOnlinePresence`, forced offline while Ghost Mode hides online.
-func safegramFilteredOnlinePresence(_ shouldKeepOnlinePresence: Signal<Bool, NoError>) -> Signal<Bool, NoError> {
-    return combineLatest(shouldKeepOnlinePresence, safegramHideOnlineSignal())
-    |> map { keepOnline, hideOnline -> Bool in
-        return keepOnline && !hideOnline
     }
 }
