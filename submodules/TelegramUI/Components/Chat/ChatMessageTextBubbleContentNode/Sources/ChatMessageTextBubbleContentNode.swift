@@ -4,6 +4,7 @@ import AsyncDisplayKit
 import Display
 import TelegramCore
 import TextFormat
+import SafegramCore
 import UrlEscaping
 import TelegramUniversalVideoContent
 import TextSelectionNode
@@ -74,6 +75,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
     private var textHighlightingNodes: [LinkHighlightingNode] = []
     
     private var cachedChatMessageText: CachedChatMessageText?
+    /// Safegram: the text as drawn, when it is not in the message's own alphabet.
+    private var safegramDrawn: SafegramAlphabet.Drawn?
     
     private var textSelectionState: Promise<ChatControllerSubject.MessageOptionsInfo.SelectionState>?
     
@@ -519,6 +522,20 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                 }
                 
                 
+                // Safegram: the alphabet the user chose. The options preview keeps the original: a quote is selected in it.
+                var isOptionsPreview = false
+                if let subject = item.associatedData.subject, case .messageOptions = subject {
+                    isOptionsPreview = true
+                }
+                let safegramDrawn: SafegramAlphabet.Drawn?
+                if !isOptionsPreview, let converted = safegramDrawnText(rawText, entities: entities, messageId: item.message.id) {
+                    rawText = converted.drawn.text
+                    entities = converted.entities
+                    safegramDrawn = converted.drawn
+                } else {
+                    safegramDrawn = nil
+                }
+                
                 let messageTheme = incoming ? item.presentationData.theme.theme.chat.message.incoming : item.presentationData.theme.theme.chat.message.outgoing
                 
                 // Message text in New York when it is picked in Text Size; its quotes and code-block titles keep the system
@@ -799,6 +816,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     return (boundingSize, { [weak self] animation, synchronousLoads, itemApply in
                         if let strongSelf = self {
                             strongSelf.item = item
+                            strongSelf.safegramDrawn = safegramDrawn
                             if let updatedCachedChatMessageText = updatedCachedChatMessageText {
                                 strongSelf.cachedChatMessageText = updatedCachedChatMessageText
                             }
@@ -1426,7 +1444,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         }
         let rectsSet: [[CGRect]]
         if let text = text, let messages = messages, !text.isEmpty, messages.contains(item.message.index) {
-            rectsSet = self.textNode.textNode.textRangesRects(text: text)
+            rectsSet = self.textNode.textNode.textRangesRects(text: self.safegramDrawn?.alphabet.convert(text)?.text ?? text)
         } else {
             rectsSet = []
         }
@@ -1559,10 +1577,35 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
         return nil
     }
     
+    /// Safegram: a quote's text and offset are those of the original; they are found there, then in the drawn text.
+    private func safegramFindQuoteRange(layoutString: NSAttributedString, quoteText: String, offset: Int?) -> NSRange? {
+        guard let drawn = self.safegramDrawn else {
+            return findQuoteRange(layoutString: layoutString, quoteText: quoteText, offset: offset)
+        }
+        guard let original = findQuoteRange(string: drawn.original, quoteText: quoteText, offset: offset) else {
+            return nil
+        }
+        let lower = drawn.drawnOffset(original.lowerBound)
+        let upper = drawn.drawnOffset(original.upperBound)
+        guard lower < upper else {
+            return nil
+        }
+        let drawnQuote = (drawn.text as NSString).substring(with: NSRange(location: lower, length: upper - lower))
+        return findQuoteRange(layoutString: layoutString, quoteText: drawnQuote, offset: lower)
+    }
+    
+    /// Safegram: the quote is cut from the message's own text.
+    private func safegramOriginalAction(_ action: TextSelectionAction) -> TextSelectionAction {
+        if case let .quote(range) = action, let drawn = self.safegramDrawn {
+            return .quote(range: drawn.originalRange(range))
+        }
+        return action
+    }
+    
     public func getQuoteRect(quote: String, offset: Int?) -> CGRect? {
         var rectsSet: [CGRect] = []
         if !quote.isEmpty, let cachedLayout = self.textNode.textNode.cachedLayout, let layoutString = cachedLayout.attributedString {
-            let range = findQuoteRange(layoutString: layoutString, quoteText: quote, offset: offset)
+            let range = self.safegramFindQuoteRange(layoutString: layoutString, quoteText: quote, offset: offset)
             if let range, let rects = cachedLayout.rangeRects(in: range)?.rects, !rects.isEmpty {
                 rectsSet = rects
             }
@@ -1586,7 +1629,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
     public func updateQuoteTextHighlightState(text: String?, offset: Int?, color: UIColor, animated: Bool) {
         var rectsSet: [CGRect] = []
         if let text = text, !text.isEmpty, let cachedLayout = self.textNode.textNode.cachedLayout, let layoutString = cachedLayout.attributedString {
-            let quoteRange = findQuoteRange(layoutString: layoutString, quoteText: text, offset: offset)
+            let quoteRange = self.safegramFindQuoteRange(layoutString: layoutString, quoteText: text, offset: offset)
             if let quoteRange, let rects = cachedLayout.rangeRects(in: quoteRange)?.rects, !rects.isEmpty {
                 rectsSet = rects
             }
@@ -1703,7 +1746,7 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     guard let strongSelf = self, let item = strongSelf.item else {
                         return
                     }
-                    item.controllerInteraction.performTextSelectionAction(item.message, true, text, nil, action)
+                    item.controllerInteraction.performTextSelectionAction(item.message, true, text, nil, strongSelf.safegramOriginalAction(action))
                 })
                 textSelectionNode.updateRange = { [weak self] selectionRange in
                     guard let strongSelf = self else {
@@ -1931,13 +1974,23 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
             return nil
         }
 
-        let nsString = string.string as NSString
-        let substring = nsString.substring(with: range)
-        let offset = range.location
+        // Safegram: the selection in the message's own text.
+        let nsString: NSString
+        let originalRange: NSRange
+        if let drawn = self.safegramDrawn {
+            nsString = drawn.original as NSString
+            let selected = drawn.originalRange(range.lowerBound ..< range.upperBound)
+            originalRange = NSRange(location: selected.lowerBound, length: selected.count)
+        } else {
+            nsString = string.string as NSString
+            originalRange = range
+        }
+        let substring = nsString.substring(with: originalRange)
+        let offset = originalRange.location
         
         var entities: [MessageTextEntity] = []
         if let textEntitiesAttribute = item.message.textEntitiesAttribute {
-            entities = messageTextEntitiesInRange(entities: textEntitiesAttribute.entities, range: range, onlyQuoteable: true)
+            entities = messageTextEntitiesInRange(entities: textEntitiesAttribute.entities, range: originalRange, onlyQuoteable: true)
         }
         
         return (substring, entities, offset)

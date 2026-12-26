@@ -10,6 +10,7 @@ import LocalizedPeerData
 import PhotoResources
 import TelegramStringFormatting
 import TextFormat
+import SafegramCore
 import InvisibleInkDustNode
 import TextNodeWithEntities
 import AnimationCache
@@ -480,7 +481,9 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                 todoItemCompleted = todo.completions.contains(where: { $0.id == todoItemId })
             } else if isMessageSkeleton, let quote = arguments.quote?.quote, !quote.text.isEmpty {
                 // The same entities the landed quote applies: a spoiler stays hidden under dust meanwhile.
-                let entities = quote.entities.filter { entity in
+                let safegramQuote = safegramDrawnText(quote.text, entities: quote.entities, messageId: arguments.parentMessage.id)
+                let quoteText = safegramQuote?.drawn.text ?? quote.text
+                let entities = (safegramQuote?.entities ?? quote.entities).filter { entity in
                     if case .Strikethrough = entity.type {
                         return true
                     } else if case .Spoiler = entity.type {
@@ -492,9 +495,9 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                     }
                 }
                 if entities.count > 0 {
-                    messageText = stringWithAppliedEntities(quote.text, entities: entities, baseColor: textColor, linkColor: textColor, baseFont: textFont, linkFont: textFont, boldFont: textFont, italicFont: textFont, boldItalicFont: textFont, fixedFont: textFont, blockQuoteFont: textFont, underlineLinks: false, message: nil)
+                    messageText = stringWithAppliedEntities(quoteText, entities: entities, baseColor: textColor, linkColor: textColor, baseFont: textFont, linkFont: textFont, boldFont: textFont, italicFont: textFont, boldItalicFont: textFont, fixedFont: textFont, blockQuoteFont: textFont, underlineLinks: false, message: nil)
                 } else {
-                    messageText = NSAttributedString(string: quote.text, font: textFont, textColor: textColor)
+                    messageText = NSAttributedString(string: quoteText, font: textFont, textColor: textColor)
                 }
             } else if let message = arguments.message, isText || arguments.quote.flatMap({ $0.quote.richText != nil && !$0.quote.text.isEmpty }) == true {
                 // A rich target reports `isText == false` (`descriptionStringForMessage` previews its
@@ -521,6 +524,12 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                     }
                 }
                     
+                // Safegram: in the same alphabet as the message it is in.
+                if let converted = safegramDrawnText(text, entities: messageEntities, messageId: arguments.parentMessage.id) {
+                    text = converted.drawn.text
+                    messageEntities = converted.entities ?? []
+                }
+                
                 let entities = messageEntities.filter { entity in
                     if case .Strikethrough = entity.type {
                         return true
@@ -538,7 +547,9 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                     messageText = NSAttributedString(string: text, font: textFont, textColor: textColor)
                 }
             } else if isText, let replyForward = arguments.replyForward, let quote = replyForward.quote {
-                let entities = quote.entities.filter { entity in
+                let safegramQuote = safegramDrawnText(quote.text, entities: quote.entities, messageId: arguments.parentMessage.id)
+                let quoteText = safegramQuote?.drawn.text ?? quote.text
+                let entities = (safegramQuote?.entities ?? quote.entities).filter { entity in
                     if case .Strikethrough = entity.type {
                         return true
                     } else if case .Spoiler = entity.type {
@@ -550,9 +561,9 @@ public class ChatMessageReplyInfoNode: ASDisplayNode {
                     }
                 }
                 if entities.count > 0 {
-                    messageText = stringWithAppliedEntities(quote.text, entities: entities, baseColor: textColor, linkColor: textColor, baseFont: textFont, linkFont: textFont, boldFont: textFont, italicFont: textFont, boldItalicFont: textFont, fixedFont: textFont, blockQuoteFont: textFont, underlineLinks: false, message: nil)
+                    messageText = stringWithAppliedEntities(quoteText, entities: entities, baseColor: textColor, linkColor: textColor, baseFont: textFont, linkFont: textFont, boldFont: textFont, italicFont: textFont, boldItalicFont: textFont, fixedFont: textFont, blockQuoteFont: textFont, underlineLinks: false, message: nil)
                 } else {
-                    messageText = NSAttributedString(string: quote.text, font: textFont, textColor: textColor)
+                    messageText = NSAttributedString(string: quoteText, font: textFont, textColor: textColor)
                 }
             } else {
                 let mutableTextString = styleInstantPagePreview(foldLineBreaks(textString), font: textFont, italicFont: Font.italic(textFont.pointSize), textColor: textColor)

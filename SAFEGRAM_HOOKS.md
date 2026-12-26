@@ -157,7 +157,7 @@ use `.postbox`.
 | `TelegramUI/Sources/SharedAccountContext.swift:2655-2660` | anti-phishing / shortener resolution in `openUserGeneratedUrl` | `safegramInterceptUserGeneratedUrl` (TelegramUI/Sources/SafegramUrlShieldHooks.swift) → `SafegramLinkSecurity.inspectUrl/isShortenerUrl/resolveRedirects` | 6 (extracted) |
 | `TelegramUI/Sources/ChatControllerNode.swift:1574` | 777000 chat capture-protected (`isSecret`) — **uncommitted, another agent** | `safegramShouldCaptureProtectChat` (TelegramUI/Sources/SafegramOtpCaptureProtection.swift) | 1 |
 | `Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift:43-50,466-474,491,511,543,904,936` | Free voice-to-text, no setting: Transcribe "A" always shown; free users get tinyasr, else Apple's on-device recognizer, never the server's trial or Premium prompt | `safegramOffersFreeTranscription()`, `serverTranscriptionUsable()` (same file) | 7 |
-| `Chat/ChatMessageInteractiveFileNode/BUILD` | SafegramCore dependency removed | — | 1 |
+| `Chat/ChatMessageInteractiveFileNode/BUILD` | SafegramCore and TextFormat dependencies (message alphabet) | — | 2 |
 | `Chat/ChatInputDictation/Sources/ChatInputDictationModels.swift` (`speechToTextAllows`) | Dictation while recording and on-device transcription free: `speech_to_text` "premium" counts for everyone | `allows(isPremium: true)` | 1 |
 | `TextFormat/Sources/GenerateTextEntities.swift:386,432` | bank card entities | `appendSafegramBankCardEntities` (TextFormat/Sources/SafegramTextEntityHooks.swift) | 4 (extracted) |
 | `WebUI/Sources/WebAppWebView.swift:121-162,167,221-228,262-306` | Mini App OTP web shield: injected JS, `safegramOtpShield` message handler, red warning banner | `SafegramLinkSecurity.matchesActiveOtp`, `SafegramConfig.tr` | **~100** (skipped: OTP code) |
@@ -355,3 +355,20 @@ release (`-Osize`) CI build, since the crashes are release-only.
 | same file, `openMessageContextMenu`, `updateMessageReaction`, `activateMessagePinch`, `canSetupReply` | off in the peek | `safegramIsChatPeek` |
 
 Playing a voice or video message in the peek sends the played receipt as usual. Keep it that way.
+
+## 2026-12-26: Message alphabet
+
+Safegram Settings > Message Alphabet shows chat messages in Cyrillic or Latin (default: as written). The language is not detected. Only the drawn text is converted; `Message.text` and its entities never change, so editing, forwarding, quoting and the scam checks use the original. Drawn and original offsets are mapped by `SafegramAlphabet.Drawn`. The letter rules are the same as Android's `org.telegram.safegram.core.Alphabet`: change both together, with both test files.
+
+Logic: `SafegramCore/Sources/SafegramAlphabet.swift` (tests: `SafegramAlphabetTests`), `TextFormat/Sources/SafegramAlphabetText.swift`.
+
+| File | Hook | Safegram API |
+|---|---|---|
+| `Chat/ChatMessageTextBubbleContentNode` (+ `BUILD`) `asyncLayoutContent`, after the text's entities are found | text and entities as drawn; not in the `.messageOptions` preview | `safegramDrawnText`, `safegramDrawn` |
+| same file, quote highlights, search highlight, text selection's quote | offsets mapped between the drawn text and the original | `safegramFindQuoteRange`, `safegramOriginalAction`, `Drawn.originalRange` |
+| `Chat/ChatMessageReplyInfoNode` (+ `BUILD`) | reply and quote preview, by the message it is in | `safegramDrawnText` |
+| `Chat/ChatMessageInteractiveFileNode` (+ `BUILD`) | voice transcription text | `safegramDrawnText` |
+| `TelegramUI/Sources/ChatInterfaceStateContextMenus.swift`, before "Edit History" | "Show Original" / "Show in Chosen Alphabet" | `safegramAlphabetContextItem` (SafegramChatHooks.swift) |
+| `TelegramUI/Sources/SafegramChatHooks.swift` `safegramInstallTranslationNoticeObserver` | open chats are laid out again when the setting changes | `.safegramMessageAlphabetUpdated` |
+
+Not converted: chat list, notifications, pinned message bar, polls, rich (Instant View style) messages.

@@ -3,6 +3,8 @@ import Foundation
 public extension Notification.Name {
     static let safegramSettingsUpdated = Notification.Name("org.safegram.tilav.settingsUpdated")
     static let safegramHiddenChatsUpdated = Notification.Name("org.safegram.tilav.hiddenChatsUpdated")
+    /// `SafegramConfig.messageAlphabet` changed; the open chats lay their messages out again. Posted on the main queue.
+    static let safegramMessageAlphabetUpdated = Notification.Name("org.safegram.tilav.messageAlphabetUpdated")
     static let safegramStoriesUpdated = Notification.Name("org.safegram.tilav.storiesUpdated")
     static let safegramServiceMessagesReceived = Notification.Name("org.safegram.tilav.serviceMessagesReceived")
     static let safegramThreatAlertTriggered = Notification.Name("org.safegram.tilav.threatAlertTriggered")
@@ -78,6 +80,21 @@ public final class SafegramConfig {
     public var isEditHistoryEnabled: Bool {
         get { defaults.bool(forKey: "editHistory") }
         set { defaults.set(newValue, forKey: "editHistory"); notifyUpdated() }
+    }
+
+    /// The alphabet chat messages are shown in, whatever language they are written in.
+    public var messageAlphabet: SafegramAlphabet {
+        get { SafegramAlphabet(rawValue: defaults.integer(forKey: "messageAlphabet")) ?? .original }
+        set {
+            guard newValue != self.messageAlphabet else {
+                return
+            }
+            defaults.set(newValue.rawValue, forKey: "messageAlphabet")
+            notifyUpdated()
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .safegramMessageAlphabetUpdated, object: nil)
+            }
+        }
     }
 
     public var isAntiFakeBankingEnabled: Bool {

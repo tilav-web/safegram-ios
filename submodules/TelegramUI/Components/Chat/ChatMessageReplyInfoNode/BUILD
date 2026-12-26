@@ -20,6 +20,7 @@ swift_library(
         "//submodules/PhotoResources",
         "//submodules/TelegramStringFormatting",
         "//submodules/TextFormat",
+        "//submodules/SafegramCore",
         "//submodules/InvisibleInkDustNode",
         "//submodules/CheckNode",
         "//submodules/TelegramUI/Components/TextNodeWithEntities",

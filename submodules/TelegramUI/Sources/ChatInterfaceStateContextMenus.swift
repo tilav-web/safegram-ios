@@ -1844,6 +1844,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
+        if let alphabetItem = safegramAlphabetContextItem(messages: messages, lang: chatPresentationInterfaceState.strings.baseLanguageCode, controllerInteraction: controllerInteraction) {
+            actions.append(alphabetItem)
+        }
+        
         if let message = messages.first, messages.count == 1 {
             let lang = chatPresentationInterfaceState.strings.baseLanguageCode
             let editHistory = SafegramHistoryManager.shared.getEditHistory(accountId: context.account.peerId.toInt64(), peerId: message.id.peerId.toInt64(), messageId: message.id.id)

@@ -14,6 +14,7 @@ private final class SafegramSettingsArguments {
     let toggleShowId: (Bool) -> Void
     let toggleAntiDelete: (Bool) -> Void
     let toggleEditHistory: (Bool) -> Void
+    let selectAlphabet: (SafegramAlphabet) -> Void
     let toggleConfirmVoiceVideo: (Bool) -> Void
     let toggleOnDeviceTranslation: (Bool) -> Void
     let clearPreservedDeleted: () -> Void
@@ -25,6 +26,7 @@ private final class SafegramSettingsArguments {
         toggleShowId: @escaping (Bool) -> Void,
         toggleAntiDelete: @escaping (Bool) -> Void,
         toggleEditHistory: @escaping (Bool) -> Void,
+        selectAlphabet: @escaping (SafegramAlphabet) -> Void,
         toggleConfirmVoiceVideo: @escaping (Bool) -> Void,
         toggleOnDeviceTranslation: @escaping (Bool) -> Void,
         clearPreservedDeleted: @escaping () -> Void,
@@ -35,6 +37,7 @@ private final class SafegramSettingsArguments {
         self.toggleShowId = toggleShowId
         self.toggleAntiDelete = toggleAntiDelete
         self.toggleEditHistory = toggleEditHistory
+        self.selectAlphabet = selectAlphabet
         self.toggleConfirmVoiceVideo = toggleConfirmVoiceVideo
         self.toggleOnDeviceTranslation = toggleOnDeviceTranslation
         self.clearPreservedDeleted = clearPreservedDeleted
@@ -48,6 +51,7 @@ private enum SafegramSettingsSection: Int32 {
     case security
     case hiddenChats
     case localHistory
+    case alphabet
     case capabilities
     case about
 }
@@ -67,6 +71,10 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     case editHistory(PresentationTheme, String, String, Bool)
     case localHistoryInfo(PresentationTheme, String)
 
+    case alphabetHeader(PresentationTheme, String)
+    case alphabet(PresentationTheme, SafegramAlphabet, String, Bool)
+    case alphabetInfo(PresentationTheme, String)
+
     case capabilitiesHeader(PresentationTheme, String)
     case showChatId(PresentationTheme, String, String, Bool)
     case confirmVoiceVideo(PresentationTheme, String, String, Bool)
@@ -85,6 +93,8 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
             return SafegramSettingsSection.hiddenChats.rawValue
         case .localHistoryHeader, .antiDelete, .clearPreservedDeleted, .editHistory, .localHistoryInfo:
             return SafegramSettingsSection.localHistory.rawValue
+        case .alphabetHeader, .alphabet, .alphabetInfo:
+            return SafegramSettingsSection.alphabet.rawValue
         case .capabilitiesHeader, .showChatId, .confirmVoiceVideo, .onDeviceTranslation, .translationInfo:
             return SafegramSettingsSection.capabilities.rawValue
         case .aboutHeader, .aboutVersion, .aboutChannel:
@@ -104,14 +114,17 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case .clearPreservedDeleted: return 25
         case .editHistory: return 26
         case .localHistoryInfo: return 28
-        case .capabilitiesHeader: return 30
-        case .showChatId: return 31
-        case .confirmVoiceVideo: return 35
-        case .onDeviceTranslation: return 38
-        case .translationInfo: return 39
-        case .aboutHeader: return 40
-        case .aboutVersion: return 41
-        case .aboutChannel: return 42
+        case .alphabetHeader: return 30
+        case let .alphabet(_, alphabet, _, _): return 31 + Int32(alphabet.rawValue)
+        case .alphabetInfo: return 34
+        case .capabilitiesHeader: return 40
+        case .showChatId: return 41
+        case .confirmVoiceVideo: return 45
+        case .onDeviceTranslation: return 48
+        case .translationInfo: return 49
+        case .aboutHeader: return 60
+        case .aboutVersion: return 61
+        case .aboutChannel: return 62
         }
     }
 
@@ -127,6 +140,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let (.clearPreservedDeleted(t1, s1, v1), .clearPreservedDeleted(t2, s2, v2)): return t1 === t2 && s1 == s2 && v1 == v2
         case let (.editHistory(t1, s1, d1, b1), .editHistory(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.localHistoryInfo(t1, s1), .localHistoryInfo(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.alphabetHeader(t1, s1), .alphabetHeader(t2, s2)): return t1 === t2 && s1 == s2
+        case let (.alphabet(t1, a1, s1, b1), .alphabet(t2, a2, s2, b2)): return t1 === t2 && a1 == a2 && s1 == s2 && b1 == b2
+        case let (.alphabetInfo(t1, s1), .alphabetInfo(t2, s2)): return t1 === t2 && s1 == s2
         case let (.capabilitiesHeader(t1, s1), .capabilitiesHeader(t2, s2)): return t1 === t2 && s1 == s2
         case let (.showChatId(t1, s1, d1, b1), .showChatId(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
         case let (.confirmVoiceVideo(t1, s1, d1, b1), .confirmVoiceVideo(t2, s2, d2, b2)): return t1 === t2 && s1 == s2 && d1 == d2 && b1 == b2
@@ -146,9 +162,9 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
         let arguments = arguments as! SafegramSettingsArguments
         switch self {
-        case let .securityHeader(_, text), let .localHistoryHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
+        case let .securityHeader(_, text), let .localHistoryHeader(_, text), let .alphabetHeader(_, text), let .capabilitiesHeader(_, text), let .aboutHeader(_, text):
             return ItemListSectionHeaderItem(presentationData: presentationData, text: text, sectionId: self.section)
-        case let .securityInfo(_, text), let .hiddenChatsInfo(_, text), let .localHistoryInfo(_, text), let .translationInfo(_, text):
+        case let .securityInfo(_, text), let .hiddenChatsInfo(_, text), let .localHistoryInfo(_, text), let .alphabetInfo(_, text), let .translationInfo(_, text):
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .hiddenChats(_, title):
             return ItemListDisclosureItem(presentationData: presentationData, title: title, label: "", sectionId: self.section, style: .blocks, action: {
@@ -173,6 +189,10 @@ private enum SafegramSettingsEntry: ItemListNodeEntry {
         case let .editHistory(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
                 arguments.toggleEditHistory(v)
+            })
+        case let .alphabet(_, alphabet, title, value):
+            return ItemListCheckboxItem(presentationData: presentationData, title: title, style: .left, checked: value, zeroSeparatorInsets: false, sectionId: self.section, action: {
+                arguments.selectAlphabet(alphabet)
             })
         case let .confirmVoiceVideo(_, title, subtitle, value):
             return ItemListSwitchItem(presentationData: presentationData, title: title, text: subtitle, value: value, maximumNumberOfLines: 0, sectionId: self.section, style: .blocks, updated: { v in
@@ -239,7 +259,24 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         lang: lang
     )))
 
-    // 5. Capabilities Section
+    // 5. Message alphabet
+    entries.append(.alphabetHeader(theme, SafegramConfig.tr(uz: "XABARLAR ALIFBOSI", ru: "АЛФАВИТ СООБЩЕНИЙ", en: "MESSAGE ALPHABET", lang: lang)))
+    let alphabets: [(SafegramAlphabet, String)] = [
+        (.original, SafegramConfig.tr(uz: "Aslicha", ru: "Как написано", en: "As Written", lang: lang)),
+        (.cyrillic, SafegramConfig.tr(uz: "Kirill (Кирилл)", ru: "Кириллица", en: "Cyrillic (Кирилл)", lang: lang)),
+        (.latin, SafegramConfig.tr(uz: "Lotin", ru: "Латиница (Lotin)", en: "Latin (Lotin)", lang: lang))
+    ]
+    for (alphabet, title) in alphabets {
+        entries.append(.alphabet(theme, alphabet, title, cfg.messageAlphabet == alphabet))
+    }
+    entries.append(.alphabetInfo(theme, SafegramConfig.tr(
+        uz: "Chatlardagi barcha xabarlar, qaysi tilda bo'lishidan qat'i nazar, tanlangan alifboda ko'rinadi. Xabarning o'zi o'zgarmaydi: uni bosib turib, «Aslini ko'rsatish»ni tanlang. Internetsiz, telefonning o'zida ishlaydi.",
+        ru: "Все сообщения в чатах показываются выбранным алфавитом, на каком бы языке они ни были. Само сообщение не меняется: удерживайте его и выберите «Показать оригинал». Работает на устройстве, без интернета.",
+        en: "All messages in chats are shown in the chosen alphabet, whatever language they are written in. The message itself does not change: press and hold it and choose \"Show Original\". Works on the device, without the internet.",
+        lang: lang
+    )))
+
+    // 6. Capabilities Section
     entries.append(.capabilitiesHeader(theme, SafegramConfig.tr(uz: "QO'SHIMCHA IMKONIYATLAR", ru: "ДОПОЛНИТЕЛЬНО", en: "CAPABILITIES", lang: lang)))
     entries.append(.showChatId(
         theme,
@@ -266,7 +303,7 @@ private func buildSafegramSettingsEntries(presentationData: PresentationData) ->
         lang: lang
     )))
 
-    // 6. About Section
+    // 7. About Section
     entries.append(.aboutHeader(theme, SafegramConfig.tr(uz: "SAFEGRAM HAQIDA", ru: "О SAFEGRAM", en: "ABOUT SAFEGRAM", lang: lang)))
     entries.append(.aboutVersion(theme, "Safegram iOS", "v13.5 Emerald"))
     entries.append(.aboutChannel(theme, SafegramConfig.tr(uz: "Rasmiy kanal", ru: "Официальный канал", en: "Official Channel", lang: lang), "@tilav_channel"))
@@ -289,6 +326,7 @@ public func makeSafegramSettingsController(context: AccountContext) -> ViewContr
         toggleShowId: { v in SafegramConfig.shared.isShowChatId = v; bump() },
         toggleAntiDelete: { v in SafegramConfig.shared.isAntiDeleteEnabled = v; bump() },
         toggleEditHistory: { v in SafegramConfig.shared.isEditHistoryEnabled = v; bump() },
+        selectAlphabet: { alphabet in SafegramConfig.shared.messageAlphabet = alphabet; bump() },
         toggleConfirmVoiceVideo: { v in SafegramConfig.shared.isConfirmVoiceVideoEnabled = v; bump() },
         toggleOnDeviceTranslation: { v in SafegramConfig.shared.isOnDeviceTranslationOnly = v; bump() },
         clearPreservedDeleted: {

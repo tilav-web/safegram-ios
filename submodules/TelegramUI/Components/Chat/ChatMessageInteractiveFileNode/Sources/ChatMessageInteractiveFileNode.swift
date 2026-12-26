@@ -4,6 +4,8 @@ import AsyncDisplayKit
 import SwiftSignalKit
 import Display
 import TelegramCore
+import SafegramCore
+import TextFormat
 import UniversalMediaPlayer
 import TelegramPresentationData
 import AccountContext
@@ -946,7 +948,8 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 if let transcribedText = transcribedText, case .expanded = effectiveAudioTranscriptionState {
                     switch transcribedText {
                     case let .success(text, isPending):
-                        textString = NSAttributedString(string: text, font: textFont, textColor: messageTheme.primaryTextColor)
+                        // Safegram: in the alphabet the user chose.
+                        textString = NSAttributedString(string: safegramDrawnText(text, entities: nil, messageId: arguments.message.id)?.drawn.text ?? text, font: textFont, textColor: messageTheme.primaryTextColor)
                         
                         if isPending {
                             let modifiedString = NSMutableAttributedString(attributedString: textString!)
