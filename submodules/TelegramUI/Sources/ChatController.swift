@@ -1668,6 +1668,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         return
                     }
                     
+                    // Safegram: above the peek, which is itself in the global overlay (SafegramChatPeek.swift).
+                    if self.safegramIsChatPeek {
+                        self.presentInGlobalOverlay(c, with: a)
+                        return
+                    }
+                    
                     if case .current = i {
                         if c is UndoOverlayController {
                             self.present(c, in: .current)
@@ -1919,7 +1925,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         })
                     },
                     updateCanReadHistory: { [weak self] canReadHistory in
-                        self?.canReadHistory.set(canReadHistory)
+                        // Safegram: closing media opened from the peek must not read the chat.
+                        guard let self, !self.safegramIsChatPeek else {
+                            return
+                        }
+                        self.canReadHistory.set(canReadHistory)
                     },
                     sendSticker: canSendMessagesToChat(self.presentationInterfaceState) ? { [weak self] file in
                         let _ = self?.controllerInteraction?.sendSticker(file, false, false, nil, false, nil, nil, nil, [])
@@ -1954,6 +1964,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             let opened = context.sharedContext.openChatMessage(openChatMessageParams)
             if !opened {
                 begun?.drop()
+            } else {
+                self.safegramClosePeekAfterOpening(message: message)
             }
             return opened
         }, openPeer: { [weak self] peer, navigation, fromMessage, source in
@@ -1974,7 +1986,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }, openPeerMention: { [weak self] name, progress in
             self?.openPeerMention(name, progress: progress)
         }, openMessageContextMenu: { [weak self] message, selectAll, node, frame, anyRecognizer, location in
-            guard let self, self.isNodeLoaded else {
+            guard let self, self.isNodeLoaded, !self.safegramIsChatPeek else {
                 return
             }
             self.openMessageContextMenu(message: EngineMessage(message), selectAll: selectAll, node: node, frame: frame, anyRecognizer: anyRecognizer, location: location)
@@ -1985,7 +1997,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             
             self.openMessageReactionContextMenu(message: EngineMessage(message), sourceView: sourceView, gesture: gesture, value: value)
         }, updateMessageReaction: { [weak self] initialMessage, reaction, force, sourceView in
-            guard let strongSelf = self else {
+            guard let strongSelf = self, !strongSelf.safegramIsChatPeek else {
                 return
             }
             guard !strongSelf.presentAccountFrozenInfoIfNeeded() else {
@@ -2469,7 +2481,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             })
         }, activateMessagePinch: { [weak self] sourceNode in
-            guard let strongSelf = self else {
+            guard let strongSelf = self, !strongSelf.safegramIsChatPeek else {
                 return
             }
 
@@ -4033,6 +4045,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }, setupReply: { [weak self] messageId in
             self?.interfaceInteraction?.setupReplyMessage(messageId, nil, { _, f in f() })
         }, canSetupReply: { [weak self] message in
+            if let self, self.safegramIsChatPeek {
+                return .none
+            }
             if Namespaces.Message.allEphemeral.contains(message.id.namespace) {
                 if !message.flags.contains(.Incoming) {
                     return .none

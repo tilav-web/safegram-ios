@@ -4486,6 +4486,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     @objc func tapGesture(_ recognizer: UITapGestureRecognizer) {
         if recognizer.state == .ended {
             if case .standard(.previewing) = self.chatPresentationInterfaceState.mode {
+                // Safegram: a tap on media opened it in the peek (SafegramChatPeek.swift).
+                if safegramPeekMediaHitTest(controller: self.controller, historyView: self.historyNode.view, point: recognizer.location(in: self.historyNode.view), event: nil) != nil {
+                    return
+                }
                 self.controller?.animateFromPreviewing()
             } else {
                 self.dismissInput(view: self.view, location: recognizer.location(in: self.contentContainerNode.view))
@@ -4964,6 +4968,10 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 return result
             }
             if let result = self.navigateButtons.hitTest(self.view.convert(point, to: self.navigateButtons.view), with: event) {
+                return result
+            }
+            // Safegram: media opens in the peek (SafegramChatPeek.swift).
+            if self.bounds.contains(point), let result = safegramPeekMediaHitTest(controller: self.controller, historyView: self.historyNode.view, point: self.view.convert(point, to: self.historyNode.view), event: event) {
                 return result
             }
             if self.bounds.contains(point) {
