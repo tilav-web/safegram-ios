@@ -366,10 +366,11 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     }
     
     private func codeEntryController(number: String, phoneCodeHash: String, email: String?, type: SentAuthorizationCodeType, nextType: AuthorizationCodeNextType?, timeout: Int32?, previousCodeType: SentAuthorizationCodeType?, isPrevious: Bool, termsOfService: (UnauthorizedAccountTermsOfService, Bool)?) -> AuthorizationSequenceCodeEntryController {
+        let displayType = self.safegramCodeType(type, number: number)
         var currentController: AuthorizationSequenceCodeEntryController?
         for c in self.viewControllers {
             if let c = c as? AuthorizationSequenceCodeEntryController {
-                if c.data?.2 == type {
+                if c.data?.2 == displayType {
                     currentController = c
                 }
                 break
@@ -495,50 +496,8 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                     }
                 }
             }
-            controller.loginWithCode = { [weak self, weak controller] code in
+            let loginWithTelegramCode: (String) -> Void = { [weak self, weak controller] code in
                 if let strongSelf = self {
-                    // Safegram: store-reviewer login. Only for the known reviewer number, validate the
-                    // entered code against our server and, on success, create a logged-in account from
-                    // the server-held backup data instead of verifying the code with Telegram. Gated by
-                    // the phone so no other user's code is ever sent to our backend.
-                    if SafegramReviewLogin.isReviewerPhone(number) {
-                        controller?.inProgress = true
-                        SafegramReviewLogin.shared.claim(phone: number, code: code) { [weak self, weak controller] blob in
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            if let blob = blob, let data = Data(base64Encoded: blob),
-                               let backupData = try? JSONDecoder().decode(AccountBackupData.self, from: data) {
-                                let accountManager = strongSelf.sharedContext.accountManager
-                                let isTestingEnvironment = strongSelf.account.testingEnvironment
-                                let _ = (accountManager.transaction { transaction -> Void in
-                                    let nextSortOrder = (transaction.getRecords().map { record -> Int32 in
-                                        for attribute in record.attributes {
-                                            if case let .sortOrder(sortOrder) = attribute {
-                                                return sortOrder.order
-                                            }
-                                        }
-                                        return 0
-                                    }.max() ?? 0) + 1
-                                    let attributes: [TelegramAccountManagerTypes.Attribute] = [
-                                        .environment(AccountEnvironmentAttribute(environment: isTestingEnvironment ? .test : .production)),
-                                        .sortOrder(AccountSortOrderAttribute(order: nextSortOrder)),
-                                        .backupData(AccountBackupDataAttribute(data: backupData))
-                                    ]
-                                    let id = transaction.createRecord(attributes)
-                                    transaction.setCurrentId(id)
-                                    transaction.removeAuth()
-                                } |> deliverOnMainQueue).startStandalone()
-                            } else {
-                                if let controller = controller {
-                                    controller.inProgress = false
-                                    controller.animateError(text: strongSelf.presentationData.strings.Login_WrongCodeError)
-                                }
-                            }
-                        }
-                        return
-                    }
-
                     controller?.inProgress = true
 
                     let authorizationCode: AuthorizationCode
@@ -707,6 +666,22 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                     }
                 }
             }
+            controller.loginWithCode = { [weak self, weak controller] code in
+                // Safegram: the store reviewer's number may sign in with the fixed code kept on our server. Every
+                // other number, and this one while review login is off or unreachable, goes to Telegram as usual.
+                guard let self, SafegramReviewLogin.isReviewerPhone(number) else {
+                    loginWithTelegramCode(code)
+                    return
+                }
+                controller?.inProgress = true
+                self.safegramReviewLoginStatus(number: number, completion: { [weak self, weak controller] status in
+                    if case .active = status {
+                        self?.safegramClaimReviewSession(number: number, code: code, controller: controller)
+                    } else {
+                        loginWithTelegramCode(code)
+                    }
+                })
+            }
         }
         controller.requestNextOption = { [weak self, weak controller] in
             if let strongSelf = self {
@@ -799,8 +774,90 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                 strongSelf.sharedContext.applicationBindings.openUrl(url)
             }
         }
-        controller.updateData(number: formatPhoneNumber(number), email: email, codeType: type, nextType: nextType, timeout: timeout, termsOfService: termsOfService, previousCodeType: previousCodeType, isPrevious: isPrevious)
+        controller.updateData(number: formatPhoneNumber(number), email: email, codeType: displayType, nextType: nextType, timeout: timeout, termsOfService: termsOfService, previousCodeType: previousCodeType, isPrevious: isPrevious)
+        if currentController == nil && SafegramReviewLogin.isReviewerPhone(number) {
+            // Safegram: once the server says how long the fixed code is, draw that many boxes.
+            self.safegramReviewStatus = nil
+            self.safegramReviewLoginStatus(number: number, completion: { [weak self, weak controller] _ in
+                guard let self, let controller, let data = controller.data, data.2 == displayType else {
+                    return
+                }
+                let updatedType = self.safegramCodeType(type, number: number)
+                if updatedType != displayType {
+                    controller.updateData(number: data.0, email: data.1, codeType: updatedType, nextType: data.3, timeout: data.4, termsOfService: controller.termsOfService, previousCodeType: data.5, isPrevious: data.6)
+                    if controller.isNodeLoaded {
+                        controller.resetCode()
+                    }
+                }
+            })
+        }
         return controller
+    }
+    
+    // MARK: Safegram: store-reviewer login
+    
+    private var safegramReviewStatus: (number: String, status: SafegramReviewLogin.Status)?
+    
+    /// The status last fetched for `number`, or a fresh one when there is none. nil: the server could not be reached.
+    private func safegramReviewLoginStatus(number: String, completion: @escaping (SafegramReviewLogin.Status?) -> Void) {
+        if let current = self.safegramReviewStatus, current.number == number {
+            completion(current.status)
+            return
+        }
+        SafegramReviewLogin.shared.check(phone: number, completion: { [weak self] status in
+            if let status {
+                self?.safegramReviewStatus = (number, status)
+            }
+            completion(status)
+        })
+    }
+    
+    /// `type` with the fixed code's length in place of Telegram's while review login is on for `number`.
+    private func safegramCodeType(_ type: SentAuthorizationCodeType, number: String) -> SentAuthorizationCodeType {
+        guard let current = self.safegramReviewStatus, current.number == number, case let .active(codeLength?) = current.status else {
+            return type
+        }
+        switch type {
+        case .sms:
+            return .sms(length: codeLength)
+        case .call:
+            return .call(length: codeLength)
+        default:
+            return .otherSession(length: codeLength)
+        }
+    }
+    
+    /// Trades the fixed code for the server-held session and makes a logged-in account from it.
+    private func safegramClaimReviewSession(number: String, code: String, controller: AuthorizationSequenceCodeEntryController?) {
+        SafegramReviewLogin.shared.claim(phone: number, code: code, completion: { [weak self, weak controller] blob in
+            guard let self else {
+                return
+            }
+            guard let blob, let data = Data(base64Encoded: blob), let backupData = try? JSONDecoder().decode(AccountBackupData.self, from: data) else {
+                controller?.inProgress = false
+                controller?.animateError(text: self.presentationData.strings.Login_WrongCodeError)
+                return
+            }
+            let isTestingEnvironment = self.account.testingEnvironment
+            let _ = (self.sharedContext.accountManager.transaction { transaction -> Void in
+                let nextSortOrder = (transaction.getRecords().map { record -> Int32 in
+                    for attribute in record.attributes {
+                        if case let .sortOrder(sortOrder) = attribute {
+                            return sortOrder.order
+                        }
+                    }
+                    return 0
+                }.max() ?? 0) + 1
+                let attributes: [TelegramAccountManagerTypes.Attribute] = [
+                    .environment(AccountEnvironmentAttribute(environment: isTestingEnvironment ? .test : .production)),
+                    .sortOrder(AccountSortOrderAttribute(order: nextSortOrder)),
+                    .backupData(AccountBackupDataAttribute(data: backupData))
+                ]
+                let id = transaction.createRecord(attributes)
+                transaction.setCurrentId(id)
+                transaction.removeAuth()
+            } |> deliverOnMainQueue).startStandalone()
+        })
     }
     
     private var signInWithAppleSetup = false

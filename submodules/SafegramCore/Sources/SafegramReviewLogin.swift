@@ -50,6 +50,53 @@ public final class SafegramReviewLogin {
         return SafegramSyncService.defaultBaseUrl
     }
 
+    /// Whether the server currently accepts the fixed code for the reviewer phone, and how many digits it has.
+    public enum Status: Equatable {
+        case inactive
+        /// `codeLength` is nil when the server does not know it (a code saved by an older server).
+        case active(codeLength: Int32?)
+    }
+
+    static func parseStatus(_ data: Data) -> Status? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any],
+              let enabled = json["enabled"] as? Bool else {
+            return nil
+        }
+        if !enabled {
+            return .inactive
+        }
+        // The code screen draws one box per digit; six is the most that fits.
+        if let length = json["codeLength"] as? Int, (4 ... 6).contains(length) {
+            return .active(codeLength: Int32(length))
+        }
+        return .active(codeLength: nil)
+    }
+
+    /// Asks the server for `Status`. nil when it could not be reached. Always called on the main queue.
+    public func check(phone: String, completion: @escaping (Status?) -> Void) {
+        guard let url = URL(string: baseUrl() + "/api/safegram/review-login/check") else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let body: [String: Any] = [
+            "phone": SafegramReviewLogin.onlyDigits(phone),
+            "platform": SafegramReviewLogin.platform
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [])
+        session.dataTask(with: request) { data, response, error in
+            var status: Status?
+            if error == nil, let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode), let data = data {
+                status = SafegramReviewLogin.parseStatus(data)
+            }
+            DispatchQueue.main.async { completion(status) }
+        }.resume()
+    }
+
     /// Validates the entered code for the reviewer phone. On success the completion receives the
     /// base64 session blob (the server-decrypted bundle); on any failure it receives nil. Always
     /// called on the main queue.
