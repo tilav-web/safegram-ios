@@ -497,7 +497,7 @@ private final class SafegramSmartBlurController: UIViewController, UIScrollViewD
             self.imageView.image = UIImage(cgImage: displayImage)
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let rendered = SafegramSmartBlur.renderMosaic(cgImage: displayImage, regions: rects) ?? displayImage
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.previewGeneration == generation else {
@@ -515,7 +515,7 @@ private final class SafegramSmartBlurController: UIViewController, UIScrollViewD
             return
         }
         self.fullImage = cgImage
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let display = SafegramSmartBlur.scaled(cgImage: cgImage, maxSide: safegramSmartBlurDisplayMaxSide) ?? cgImage
             DispatchQueue.main.async { [weak self] in
                 guard let self else {
@@ -691,7 +691,7 @@ private final class SafegramSmartBlurController: UIViewController, UIScrollViewD
         self.updateControls()
         self.activityIndicator.startAnimating()
         let rects = self.regions.map { $0.effectiveRect }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let output = safegramSmartBlurMakeOutput(fullImage: fullImage, regions: rects)
             DispatchQueue.main.async { [weak self] in
                 guard let self else {
